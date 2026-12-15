@@ -5,11 +5,12 @@
 // htmlwidget with its own binding and dependency set. Each adapter file
 // registers itself and nothing else; this file never names one.
 //
-// What crosses the wire is { backend, spec, window, extent }. `spec` is
-// whatever the backend's R-side builder produced and is opaque here. `window`
-// and `extent` are neutral, because two jobs need them regardless of the
-// renderer: skipping the viewport request when the drawn range still equals
-// what was pushed, and clamping a pan to the record.
+// What crosses the wire is { backend, spec, labels, window, extent }. `spec`
+// is whatever the backend's R-side builder produced and is opaque here.
+// `window` and `extent` are neutral, because two jobs need them regardless of
+// the renderer: skipping the viewport request when the drawn range still
+// equals what was pushed, and clamping a pan to the record. `labels` are
+// neutral because the rows they name are built here.
 
 (function () {
   "use strict";
@@ -47,6 +48,34 @@
     if (event.deltaMode === 1) return delta * 16;
     if (event.deltaMode === 2) return delta * plotWidthPx;
     return delta;
+  };
+
+
+  // --- rows ------------------------------------------------------
+  //
+  // One row per channel: its label, then an empty box for the adapter to draw
+  // into. A backend that draws one chart per channel asks for these rather
+  // than building its own, so every such backend labels channels alike.
+
+  GRAM.buildRows = function (container, labels) {
+    container.innerHTML = "";
+    return labels.map(function (label) {
+      var row = document.createElement("div");
+      row.className = "gram-row";
+      row.dataset.channel = label;
+
+      var name = document.createElement("div");
+      name.className = "gram-row-label";
+      name.textContent = label;
+
+      var box = document.createElement("div");
+      box.className = "gram-row-plot";
+
+      row.appendChild(name);
+      row.appendChild(box);
+      container.appendChild(row);
+      return box;
+    });
   };
 
 
@@ -93,7 +122,7 @@
     Shiny.addCustomMessageHandler("gram:set_data", function (msg) {
       var instance = GRAM.instances[msg.id];
       if (instance) {
-        instance.backend.setData(instance.state, msg.spec, msg.window);
+        instance.backend.setData(instance.state, msg.spec, msg.window, msg.labels);
       }
     });
   }

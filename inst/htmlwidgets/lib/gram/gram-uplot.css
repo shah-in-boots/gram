@@ -1,27 +1,10 @@
-/* uPlot panel rules only. The scrolling box around them is `.gram-stack` in
-   gram-core.css, shared by every backend. Channel selection is application
-   chrome and belongs to whatever controller owns the view state -- see the
-   harness template -- so nothing here styles a control. */
+/* uPlot panel rules only. The scrolling box around them is `.gram-stack`, and
+   the labelled row each panel sits in is `.gram-row`, both in gram-core.css
+   and shared by every backend. Channel selection is application chrome and
+   belongs to whatever controller owns the view state -- see the harness
+   template -- so nothing here styles a control. */
 
 .gram-uplot-panels {
   width: 100%;
   flex: 0 0 auto;
-}
-
-.gram-uplot-panel {
-  width: 100%;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.gram-uplot-panel:last-child {
-  border-bottom: 0;
-}
-
-.gram-uplot-panel .uplot {
-  margin: 0 auto;
-}
-
-.gram-uplot-panel .u-legend {
-  padding-left: 8px;
-  text-align: left;
 }

@@ -10,7 +10,11 @@ test_that("gram_plot creates a widget carrying a backend's spec", {
   expect_s3_class(widget, "htmlwidget")
   expect_s3_class(widget, "gram_plot")
   expect_equal(widget$x$backend, "uplot")
-  expect_named(widget$x, c("backend", "spec", "window", "extent"))
+  expect_named(widget$x, c("backend", "spec", "labels", "window", "extent"))
+
+  # labels sit outside the opaque spec, where the core can read them whatever
+  # the backend
+  expect_equal(as.character(widget$x$labels), c("I", "II"))
 
   # the drawn range is the panels' own when the caller does not say otherwise,
   # and the record is assumed to be no wider than what was handed over

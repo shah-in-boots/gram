@@ -4,8 +4,9 @@
 #
 # uPlot is imperative. Its options carry functions -- the hooks that keep the
 # panels in step, the cursor sync -- which cannot be serialised from R. So the
-# spec holds what R can decide and nothing more: the per-panel data, labels
-# and strokes, the axis label, the sizes. Small on purpose; compare
+# spec holds what R can decide and nothing more: the per-panel data and
+# strokes, the axis label, the sizes. Channel labels are not in it; the core
+# draws them from the payload. Small on purpose; compare
 # gm_build_plotly_spec(), where a declarative library lets R say nearly everything.
 
 #' Build the uPlot spec for a set of panels
@@ -15,16 +16,14 @@
 #'   reads it from the payload, where it stays backend-neutral.
 #' @param scale X-scale description; `kind` picks the axis label.
 #' @param panel_height Height of each panel in CSS pixels.
-#' @return A list the uPlot adapter reads: `panels`, each holding `label`,
-#'   `stroke`, `x`, `y`; `x_axis_label`; `x_is_time`; `y_axis_size`;
-#'   `panel_height`.
+#' @return A list the uPlot adapter reads: `panels`, each holding `stroke`,
+#'   `x`, `y`; `x_axis_label`; `x_is_time`; `y_axis_size`; `panel_height`.
 #' @keywords internal
 #' @noRd
 gm_build_uplot_spec <- function(panels, window, scale, panel_height) {
   list(
     panels = lapply(panels, function(panel) {
       list(
-        label = panel$label %||% "",
         stroke = panel$color %||% "#111",
         x = panel$x,
         y = panel$y

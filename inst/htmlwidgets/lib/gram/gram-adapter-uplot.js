@@ -2,10 +2,11 @@
 // per panel, independent y-scales, one shared x-range and cursor.
 //
 // uPlot is imperative, so R could only send what serialises -- the per-panel
-// data, labels and strokes, the axis label, the sizes. Everything that is a
-// function lives here: the hooks that keep the panels in step, the cursor
-// sync, the wheel pan, and the rebuild. The lifecycle and the gesture rules
-// shared with other backends are in gram-core.js.
+// data and strokes, the axis label, the sizes. Everything that is a function
+// lives here: the hooks that keep the panels in step, the cursor sync, the
+// wheel pan, and the rebuild. The lifecycle, the gesture rules, and the
+// labelled rows each panel is drawn into are in gram-core.js; uPlot's own
+// legend is off, so the core's label is the only one.
 //
 // Every panel carries its own x, because an overview tier reports each
 // channel's extrema at the samples they actually fell on, so the per-channel
@@ -21,19 +22,23 @@
   GRAM.adapters = GRAM.adapters || {};
   var syncSequence = 0;
 
+  // the box the core gave the first panel; every row's is the same width
   function getPanelWidth(state) {
-    return state.el.clientWidth || 800;
+    var box = state.holders[0];
+    return (box && box.clientWidth) || state.el.clientWidth || 800;
   }
 
   function getPanelHeight(state) {
     return state.cfg.spec.panel_height || 120;
   }
 
-  // The controller picks an overview tier from the panel width, so it has to
-  // be told what that width is. Emitting only on a genuine change keeps a
-  // resize storm from becoming a re-read storm, and terminates the loop the
-  // reply would otherwise start: a push rebuilds the panels, which measures
-  // the same width again and says nothing.
+  // The controller picks an overview tier from the plot width and sets a
+  // sweep speed against it, so it has to be told what that width is: the
+  // drawing area (uPlot's overlay), not the element, since the y axis takes
+  // its share. Emitting only on a genuine change keeps a resize storm from
+  // becoming a re-read storm, and terminates the loop the reply would
+  // otherwise start: a push rebuilds the panels, which measures the same
+  // width again and says nothing.
   function resizePanels(state) {
     var width = getPanelWidth(state);
     var height = getPanelHeight(state);
@@ -41,10 +46,17 @@
       plot.setSize({ width: width, height: height });
     });
 
-    if (state.width !== width) {
-      state.width = width;
-      GRAM.emit(state.el, "width", width);
-    }
+    // uPlot lays out in a microtask, so the overlay is measured after it.
+    // Zero means the widget has no box yet (a hidden pane); the resize that
+    // gives it one reports.
+    Promise.resolve().then(function () {
+      var plot = state.plots[0];
+      var plotWidth = plot ? plot.over.clientWidth : 0;
+      if (plotWidth > 0 && state.width !== plotWidth) {
+        state.width = plotWidth;
+        GRAM.emit(state.el, "width", plotWidth);
+      }
+    });
   }
 
   function scalesDiffer(scale, min, max) {
@@ -137,9 +149,10 @@
     return {
       width: getPanelWidth(state),
       height: getPanelHeight(state),
+      legend: { show: false },
       series: [
         {},
-        { label: panel.label, stroke: panel.stroke, points: { show: false } }
+        { stroke: panel.stroke, points: { show: false } }
       ],
       scales: {
         x: { time: !!spec.x_is_time }
@@ -169,14 +182,8 @@
     };
   }
 
-  function createPanel(state, panel, showXAxis) {
-    var holder = document.createElement("div");
-    holder.className = "gram-uplot-panel";
-    holder.dataset.channel = panel.label;
-    state.panels.appendChild(holder);
-
+  function createPanel(state, holder, panel, showXAxis) {
     var plot = new uPlot(buildOpts(state, panel, showXAxis), [panel.x, panel.y], holder);
-    state.holders.push(holder);
     state.plots.push(plot);
     addHorizontalPan(state, holder, plot);
   }
@@ -185,9 +192,10 @@
   //
   // Which channels are on screen is a controller decision, and the controller
   // is R: it pushes a spec holding only the panels to draw. This file draws
-  // every panel it is handed, and the x-axis belongs to the last one.
-  // Rebuilding a handful of uPlots over a viewport-sized window is cheap, and
-  // it keeps one code path for both first render and every later change.
+  // every panel it is handed, each into the box of the row the core built for
+  // it, and the x-axis belongs to the last one. Rebuilding a handful of uPlots
+  // over a viewport-sized window is cheap, and it keeps one code path for both
+  // first render and every later change.
 
   function teardownPanels(state) {
     state.ready = false;
@@ -206,8 +214,9 @@
   function buildPanels(state) {
     teardownPanels(state);
     var panels = state.cfg.spec.panels;
+    state.holders = GRAM.buildRows(state.panels, state.cfg.labels);
     panels.forEach(function (panel, position) {
-      createPanel(state, panel, position === panels.length - 1);
+      createPanel(state, state.holders[position], panel, position === panels.length - 1);
     });
     state.ready = true;
     // adding panels can introduce a vertical scrollbar; re-measure once the
@@ -233,6 +242,7 @@
         applying: false,
         viewportTimer: null,
         width: 0,
+        observer: null,
         ready: false
       };
 
@@ -242,11 +252,17 @@
       el.appendChild(state.panels);
 
       buildPanels(state);
+      // the box changes without a window resize -- a pane shown after a
+      // hidden render, a column toggled beside it -- and each change is
+      // re-measured; a repeat of the same width says nothing
+      state.observer = new ResizeObserver(function () { resizePanels(state); });
+      state.observer.observe(el);
       return state;
     },
 
     destroy: function (state) {
       window.clearTimeout(state.viewportTimer);
+      if (state.observer) state.observer.disconnect();
       teardownPanels(state);
       state.el.classList.remove("gram-stack");
       state.el.innerHTML = "";
@@ -263,10 +279,11 @@
     // file's one path for every change.
     //
     // ponytail: full rebuild per push; per-plot setData if 27 panels measure janky
-    setData: function (state, spec, bounds) {
+    setData: function (state, spec, bounds, labels) {
       state.applying = true;
       state.cfg.spec = spec;
       state.cfg.window = bounds;
+      state.cfg.labels = labels;
       buildPanels(state);
       state.applying = false;
     }

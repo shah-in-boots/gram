@@ -76,5 +76,6 @@ test_that("one window drawn through two backends is the same window", {
   # the same samples, shaped for each library
   expect_equal(as.double(p$x$spec$data[[1L]]$x), as.double(u$x$spec$panels[[1L]]$x))
   expect_equal(as.double(p$x$spec$data[[1L]]$y), as.double(u$x$spec$panels[[1L]]$y))
-  expect_equal(p$x$spec$layout$yaxis$title$text, u$x$spec$panels[[1L]]$label)
+  expect_equal(p$x$spec$layout$yaxis$title$text, u$x$labels[[1L]])
+  expect_equal(p$x$labels, u$x$labels)
 })

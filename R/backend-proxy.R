@@ -52,6 +52,7 @@ gm_set_data <- function(proxy,
     "gram:set_data",
     list(
       spec = chosen$spec(panels, window, scale, panel_height),
+      labels = I(vapply(panels, function(panel) panel$label %||% "", character(1))),
       window = window
     )
   )

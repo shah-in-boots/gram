@@ -17,3 +17,30 @@
   justify-content: flex-start;
   justify-content: safe center;
 }
+
+/* One row per channel, built by GRAM.buildRows(): the label, then the box a
+   backend draws into. `min-width: 0` lets the box shrink below the width of
+   the canvas already in it, so a narrower widget can be re-measured. */
+
+.gram-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.gram-row:last-child {
+  border-bottom: 0;
+}
+
+.gram-row-label {
+  flex: 0 0 80px;
+  padding: 0 8px;
+  font: 12px/1.2 system-ui, sans-serif;
+  color: #374151;
+  overflow-wrap: anywhere;
+}
+
+.gram-row-plot {
+  flex: 1 1 auto;
+  min-width: 0;
+}

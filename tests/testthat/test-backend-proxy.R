@@ -23,8 +23,11 @@ test_that("a push carries a spec built by the named backend", {
   )
 
   expect_equal(captured$type, "gram:set_data")
-  expect_named(captured$message, c("id", "spec", "window"))
+  expect_named(captured$message, c("id", "spec", "labels", "window"))
   expect_equal(captured$message$id, "viewer")
+  # a push renames the rows the core rebuilds, so it carries labels as a first
+  # render does, and one label still reaches the browser as an array
+  expect_true(grepl('"labels":\\["I"\\]', as.character(jsonlite::toJSON(captured$message, auto_unbox = TRUE))))
   expect_equal(captured$message$window, list(min = 0, max = 2))
   expect_equal(captured$message$spec$x_axis_label, "Time (s)")
   expect_length(captured$message$spec$panels, 1L)

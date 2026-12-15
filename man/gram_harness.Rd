@@ -10,6 +10,7 @@ gram_harness(
   channels = NULL,
   backend = c("uplot", "plotly"),
   script = harnessScript,
+  px_per_mm = 96/25.4,
   ...
 )
 }
@@ -26,6 +27,13 @@ channel in the header.}
 
 \item{script}{Initial contents of the scripting panel.}
 
+\item{px_per_mm}{CSS pixels per millimetre of screen, which is what turns a
+sweep in mm/s into a window in seconds. Defaults to the CSS reference
+pixel, 96 per inch, which is what the browser assumes. A display denser
+than that draws every sweep short by the same factor, so to make 100 mm/s
+measure 100 mm against a rule, measure the width of the plot area and
+divide by its \code{input$viewer_width} in pixels.}
+
 \item{...}{Passed to \code{\link[shiny:shinyApp]{shiny::shinyApp()}}.}
 }
 \value{
@@ -41,9 +49,13 @@ The viewer opens on the whole record. At a coarse overview tier that is the
 study navigator, so a reader starts by seeing the study rather than an
 opening slice of it. Dragging across a panel zooms; the wheel pans; both
 report the range wanted and are answered with whichever tier fits it. The
-harness is the controller: it knows the backend by name only, and every
-change it makes -- a new window, a new tier, a different set of channels --
-is one push of a fresh spec into the live widget.
+sweep buttons zoom the way an EP recording system does, to a paper speed in
+mm/s -- 25 is the surface ECG convention, 100 the EP lab's -- keeping the
+centre of the current window; the status line reports the effective sweep
+of whatever is drawn, so a free drag-zoom is measured in the same terms.
+The harness is the controller: it knows the backend by name only, and
+every change it makes -- a new window, a new tier, a different set of
+channels -- is one push of a fresh spec into the live widget.
 }
 \seealso{
 Other controller:

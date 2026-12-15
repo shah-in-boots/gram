@@ -130,6 +130,7 @@ read_viewport <- function(
 ```json
 { "backend": "plotly",
   "spec":    { "...exactly what the library wants, built by gm_build_plotly_spec()..." },
+  "labels":  ["I", "HIS D", "CS 1-2"],
   "window":  {"min": 12.5, "max": 22.5},
   "extent":  {"min": 0,    "max": 9787.464} }
 ```
@@ -142,21 +143,37 @@ read_viewport <- function(
 flowchart LR
     Viewport["read_viewport()<br/>raw and overview tiers"]:::implemented
     Panels["panels<br/>gm_read_panels()<br/>backend neutral, in R"]:::implemented
+    Widget["widget<br/>gram_plot()<br/>picks the backend"]:::implemented
     Uplot["uPlot<br/>gm_build_uplot_spec(); view_uplot()<br/>backend-uplot.R"]:::implemented
     Plotly["plotly.js<br/>gm_build_plotly_spec(); view_plotly()<br/>backend-plotly.R"]:::implemented
+    Harness["Harness<br/>gram_harness(); gm_zoom_window()<br/>sweep speed; zoom; pan"]:::implemented
     StudyExplorer["Study explorer<br/>explore_study()<br/>view_segment()"]:::planned
 
     Viewport --> Panels
-    Panels --> Uplot
-    Panels --> Plotly
-    Uplot --> StudyExplorer
-    Plotly --> StudyExplorer
+    Panels --> Widget
+    Widget --> Uplot
+    Widget --> Plotly
+    Uplot --> Harness
+    Plotly --> Harness
+    Harness --> StudyExplorer
 ```
 
 uPlot is the canvas renderer, not the data backend. Its numeric x-scale,
 `setScale()`, `setData()`, hooks, and chart synchronization fit this use case;
 its input must remain viewport-sized. See the
 [uPlot API documentation](https://github.com/leeoniya/uPlot/blob/master/docs/README.md).
+
+## Sweep speed
+
+Zoom is a sweep speed, not a scale factor.
+A paper electrogram runs at so many millimetres per second: 25 mm/s is the surface ECG convention, and the EP lab reads at 100 mm/s, stepping through 25, 50, 100, 200 and 400 mm/s.
+On screen the millimetre is a count of CSS pixels, 96 per inch by the CSS reference pixel (CSS Values and Units Module Level 3, §5.2), so a plot `width_px` wide at sweep `s` shows `width_px / (px_per_mm * s)` seconds.
+The harness turns a sweep into a window that way, keeping the centre of the window on screen, and `read_viewport()` picks the tier for it as for any other window.
+A drag-zoom stays free; the status line reports the effective sweep of whatever is drawn, so the two are measured in the same terms.
+Which tier a sweep lands on follows from the plot width: at 977 Hz across roughly 1200 px of plot, 100 mm/s and faster read raw signal, 50 mm/s and slower read the first overview level.
+The reference pixel is nominal.
+A display denser than 96 px per inch draws every sweep short by the same factor, and `px_per_mm` on `gram_harness()` is the calibration knob; the adapter reports the width of the drawing area, not the element, so the y axis does not eat into the sweep.
+Gain, in mm/mV, is the y-axis analogue and is not yet handled.
 
 ```{r}
 # Read a window and return the widget. `window` is in samples, the same

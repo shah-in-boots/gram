@@ -87,10 +87,12 @@ gram_plot <- function(
   chosen <- gm_get_backend(backend)
 
   # payload -> renderValue(x) in gram_plot.js; `spec` is opaque to everything
-  # but the adapter that asked for it
+  # but the adapter that asked for it. `labels` sits beside it because the
+  # core, not the adapter, draws them; I() keeps one label an array.
   x <- list(
     backend = backend,
     spec = chosen$spec(panels, window, scale, panel_height),
+    labels = I(vapply(panels, function(panel) panel$label %||% "", character(1))),
     window = window,
     extent = extent
   )

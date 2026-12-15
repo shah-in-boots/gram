@@ -15,8 +15,8 @@ test_that("the uPlot spec carries what R can decide and nothing else", {
 
   expect_named(spec, c("panels", "x_axis_label", "x_is_time", "y_axis_size", "panel_height"))
   expect_length(spec$panels, 2L)
-  expect_named(spec$panels[[1L]], c("label", "stroke", "x", "y"))
-  expect_equal(vapply(spec$panels, `[[`, character(1), "label"), c("I", "II"))
+  # labels travel beside the spec, since the core draws them, not uPlot
+  expect_named(spec$panels[[1L]], c("stroke", "x", "y"))
 
   # a colour comes through as the stroke; a missing one falls back so the
   # adapter never has to guess
@@ -49,6 +49,8 @@ test_that("a single-point panel survives as an array", {
 
   expect_s3_class(widget$x$spec$panels[[1L]]$x, "AsIs")
   expect_true(grepl('"x":\\[1\\]', as.character(htmlwidgets:::toJSON(widget$x))))
+  # likewise one channel's label, which the core maps over to build its rows
+  expect_true(grepl('"labels":\\["flat"\\]', as.character(htmlwidgets:::toJSON(widget$x))))
 })
 
 
@@ -59,13 +61,10 @@ test_that("view_uplot loads every channel unless told otherwise", {
 
   # the harness narrows channels by pushing fewer panels, so the opening widget
   # has to carry all of them or there is nothing to narrow from
-  widget <- view_uplot(cache, list(begin = 0, end = 10))
+  widget <- view_uplot(cache, list(begin = 0, end = 100))
 
   expect_equal(widget$x$backend, "uplot")
-  expect_equal(
-    vapply(widget$x$spec$panels, `[[`, character(1), "label"),
-    cache@channels
-  )
+  expect_equal(as.character(widget$x$labels), cache@channels)
   expect_length(widget$x$spec$panels, length(cache@channels))
 })
 
@@ -78,7 +77,7 @@ test_that("view_uplot adapts a raw window to panels", {
 
   expect_s3_class(widget, "htmlwidget")
   expect_equal(widget$x$spec$x_axis_label, "Time (s)")
-  expect_equal(vapply(panels, `[[`, character(1), "label"), channels)
+  expect_equal(as.character(widget$x$labels), channels)
 
   # a raw read has one sample column, so every panel shares its x
   expect_equal(as.double(panels[[1L]]$x), seq(0, 9) / cache@sample_rate)
