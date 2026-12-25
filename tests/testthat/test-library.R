@@ -100,6 +100,12 @@ test_that("a map is drawn with its points selectable", {
 })
 
 write_text_export <- function(dir, name, values, labels, bard = FALSE) {
+  # binary, or Windows turns the line ends into \r\r\n
+  write_crlf <- function(lines, file) {
+    connection <- file(file, "wb")
+    on.exit(close(connection))
+    writeLines(lines, connection, sep = "\r\n")
+  }
   rows <- apply(values, 1, function(row) {
     if (bard) paste(row, collapse = ",") else paste0(paste(sprintf("%.3f", row), collapse = " "), " ")
   })
@@ -119,10 +125,10 @@ write_text_export <- function(dir, name, values, labels, bard = FALSE) {
       ))),
       "[Data]"
     )
-    writeLines(c(head, rows), txt, sep = "\r\n")
+    write_crlf(c(head, rows), txt)
   } else {
-    writeLines(rows, txt, sep = "\r\n")
-    writeLines(c(
+    write_crlf(rows, txt)
+    write_crlf(c(
       "Patient : FAKE", "Description = none", "Date : 1/1/2000",
       paste("Number of Channel =", length(labels), ""),
       paste("Points for Each Channel =", nrow(values), ""),
@@ -131,7 +137,7 @@ write_text_export <- function(dir, name, values, labels, bard = FALSE) {
       "Units: mmHg for pressure and mV for all others ",
       "Channel Number  Channel Label",
       sprintf("%-15d%s", seq_along(labels), labels)
-    ), file.path(dir, paste0(name, ".inf")), sep = "\r\n")
+    ), file.path(dir, paste0(name, ".inf")))
   }
   txt
 }
