@@ -21,7 +21,7 @@
 #' @seealso [open_study()], [open_map()]
 #' @family library
 #' @export
-find_studies <- function(dir, depth = 4, max_folders = 2000) {
+find_studies <- function(dir, depth = 6, max_folders = 2000) {
   dir <- normalizePath(path.expand(dir), winslash = "/", mustWork = FALSE)
   if (!dir.exists(dir)) {
     stop("there is no folder at ", dir, call. = FALSE)
@@ -87,7 +87,8 @@ find_studies <- function(dir, depth = 4, max_folders = 2000) {
     ))
   }
   out <- do.call(rbind, found)
-  out <- out[order(out$kind, tolower(out$name)), ]
+  # a folder of 12-lead ECGs runs to thousands and would bury the studies
+  out <- out[order(out$kind, out$format == "MUSE", tolower(out$name)), ]
   rownames(out) <- NULL
   out
 }
@@ -121,8 +122,9 @@ gm_detect_signal <- function(file) {
 #' Open a recording from any supported system
 #'
 #' A WFDB record is opened where it is. A LabSystem Pro (Bard), CardioLab
-#' (Prucka), or MUSE export is read with \pkg{EGM} and converted once to WFDB
-#' in the cache folder. Either way the overview that makes a long study quick
+#' (Prucka), or MUSE export is read with the help of \pkg{EGM} and converted
+#' once to WFDB in the cache folder; a whole case is converted a piece at a
+#' time, so its size does not matter. Either way the overview that makes a long study quick
 #' to scroll is built the first time, in the cache folder.
 #'
 #' @param path A `.hea` header, a LabSystem Pro or CardioLab `.txt` export, or
@@ -152,18 +154,15 @@ open_study <- function(path,
     converted <- file.path(home, paste0(stem, ".hea"))
     if (!file.exists(converted) || file.mtime(converted) < file.mtime(path)) {
       say(paste("Converting", basename(path)))
-      signal <- switch(
-        format,
-        "LabSystem Pro" = EGM::read_bard(path),
-        CardioLab = EGM::read_prucka(
-          path, header_file = paste0(tools::file_path_sans_ext(path), ".inf")
-        ),
-        MUSE = EGM::read_muse(path)
-      )
-      EGM::write_wfdb(
-        signal, record = stem, record_dir = home,
-        units = EGM::signal_units(signal$signal)
-      )
+      if (format == "MUSE") {
+        signal <- EGM::read_muse(path)
+        EGM::write_wfdb(
+          signal, record = stem, record_dir = home,
+          units = EGM::signal_units(signal$signal)
+        )
+      } else {
+        gm_convert_text(path, format, stem, home, say)
+      }
     }
     cache <- study_cache(converted)
   }
@@ -174,6 +173,99 @@ open_study <- function(path,
     build_overview(cache, rebuild = TRUE)
   }
   cache
+}
+
+# A LabSystem Pro or CardioLab text export as a 16-bit WFDB record. A whole
+# case runs to gigabytes of text, so it is copied a piece at a time and memory
+# holds one piece. EGM reads the headers.
+#
+# LabSystem Pro writes converter counts, which are copied unchanged. CardioLab
+# writes values to three decimals, so 1000 counts per unit is exact. That
+# reaches +/- 32.767, enough for any electrogram; a channel that goes beyond is
+# a pressure in mmHg and is stored at 50 counts per unit instead.
+gm_convert_text <- function(path, format, stem, dir, say, chunk = 200000L) {
+  bard <- format == "LabSystem Pro"
+  header <- if (bard) {
+    EGM::read_bard_header(path)
+  } else {
+    EGM::read_prucka_header(paste0(tools::file_path_sans_ext(path), ".inf"))
+  }
+  record <- attributes(header)$record_line
+  labels <- as.character(header$label)
+  count <- length(labels)
+  pressure <- rep(FALSE, count)
+
+  data <- file.path(dir, paste0(stem, ".dat"))
+  building <- paste0(data, ".part")
+  on.exit(unlink(building), add = TRUE)
+  repeat {
+    written <- gm_copy_text(path, building, count, pressure, bard, say, chunk)
+    # a pressure channel shows itself on the way; start over knowing it
+    if (is.numeric(written)) break
+    pressure <- written
+  }
+  if (written == 0) {
+    stop(basename(path), " holds no samples", call. = FALSE)
+  }
+
+  gain <- if (bard) {
+    # counts are 16 bits over the channel's range in mV
+    sprintf("%.10g/mV", 32768 / as.double(header$additional_gain))
+  } else {
+    ifelse(pressure, "50/mmHg", "1000/mV")
+  }
+  gain <- sub("/", "(0)/", gain, fixed = TRUE)
+  file.rename(building, data)
+  # The start time is left out: gram does not use it, and LabSystem Pro gives
+  # a time with no date
+  writeLines(
+    c(
+      sprintf("%s %d %.10g %.0f", stem, count, record$frequency, written),
+      sprintf("%s.dat 16 %s 16 0 0 0 0 %s", stem, gain, labels)
+    ),
+    file.path(dir, paste0(stem, ".hea"))
+  )
+}
+
+# Copies the samples and returns how many there were per channel, or, as soon
+# as a channel does not fit, which channels hold pressures.
+gm_copy_text <- function(path, to, count, pressure, bard, say, chunk) {
+  from <- file(path, "r")
+  on.exit(close(from), add = TRUE)
+  out <- file(to, "wb")
+  on.exit(close(out), add = TRUE)
+  if (bard) {
+    repeat {
+      line <- readLines(from, n = 1L, warn = FALSE)
+      if (!length(line)) return(0)
+      if (startsWith(line, "[Data]")) break
+    }
+  }
+  scale <- if (bard) rep(1, count) else ifelse(pressure, 50, 1000)
+  size <- file.size(path)
+  total <- 0
+  repeat {
+    values <- scan(
+      from, what = double(), n = count * chunk, sep = if (bard) "," else "",
+      quiet = TRUE
+    )
+    # an export cut short can end inside a row
+    rows <- length(values) %/% count
+    if (rows == 0L) break
+    values <- matrix(values[seq_len(rows * count)], nrow = count)
+    if (!bard) {
+      over <- !pressure & apply(abs(values), 1L, max, na.rm = TRUE) > 32.767
+      if (any(over)) return(pressure | over)
+    }
+    counts <- round(values * scale)
+    counts[is.na(counts)] <- 0
+    counts <- pmin(pmax(counts, -32768), 32767)
+    writeBin(as.integer(counts), out, size = 2L, endian = "little")
+    total <- total + rows
+    say(sprintf("Converting %s, %.0f%%", basename(path),
+                100 * min(1, seek(from) / size)))
+  }
+  total
 }
 
 #' Open an electroanatomical map

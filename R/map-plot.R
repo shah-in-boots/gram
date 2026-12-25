@@ -121,7 +121,9 @@ plot_map <- function(map,
       customdata = points$point_id,
       text = described, hoverinfo = "text",
       marker = list(
-        size = 4.5, color = "#ffffff", line = list(color = "#2a2520", width = 1)
+        # thousands of points at full size would hide the surface
+        size = if (nrow(shell$points) > 1500) 2 else 4.5,
+        color = "#ffffff", line = list(color = "#2a2520", width = 1)
       ),
       name = "Mapping points"
     )

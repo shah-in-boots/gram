@@ -4,7 +4,7 @@
 \alias{find_studies}
 \title{List the studies in a data folder}
 \usage{
-find_studies(dir, depth = 4, max_folders = 2000)
+find_studies(dir, depth = 6, max_folders = 2000)
 }
 \arguments{
 \item{dir}{Folder to search.}

@@ -98,3 +98,70 @@ test_that("a map is drawn with its points selectable", {
   expect_equal(gm_map_ramp(c(0.2, NA, 3), c(0.5, 1.5)), c("#D7191C", gm_map_blank, "#7B3294"))
   expect_error(plot_map(map, limits = c(2, 1)), "increasing")
 })
+
+write_text_export <- function(dir, name, values, labels, bard = FALSE) {
+  rows <- apply(values, 1, function(row) {
+    if (bard) paste(row, collapse = ",") else paste0(paste(sprintf("%.3f", row), collapse = " "), " ")
+  })
+  txt <- file.path(dir, paste0(name, ".txt"))
+  if (bard) {
+    head <- c(
+      "[Header]", "File Type: 1", "Version: 2",
+      paste("Channels exported:", length(labels)),
+      paste("Samples per channel:", nrow(values)),
+      "Start time:  8:05:06", "End time:  8:05:07", "Ch. Info. Pointer: 320",
+      "Stamp Data: C", "Mux format: 0", "Mux Block Size: ", "Data Format 1",
+      "Sample Rate: 1000Hz",
+      unlist(lapply(seq_along(labels), function(i) c(
+        paste("Channel #:  ", i), paste("Label:", labels[[i]]), "Range: 5mv ",
+        "Low: .05Hz", "High: 100Hz", "Sample rate: 1000Hz", "Color: FFFFFF",
+        "Scale: -7"
+      ))),
+      "[Data]"
+    )
+    writeLines(c(head, rows), txt, sep = "\r\n")
+  } else {
+    writeLines(rows, txt, sep = "\r\n")
+    writeLines(c(
+      "Patient : FAKE", "Description = none", "Date : 1/1/2000",
+      paste("Number of Channel =", length(labels), ""),
+      paste("Points for Each Channel =", nrow(values), ""),
+      "Data Sampling Rate = 977 points/second ",
+      "Start Time = 1/01/2000 8:05:06 AM ", "Stop Time = 1/01/2000 8:05:07 AM ",
+      "Units: mmHg for pressure and mV for all others ",
+      "Channel Number  Channel Label",
+      sprintf("%-15d%s", seq_along(labels), labels)
+    ), file.path(dir, paste0(name, ".inf")), sep = "\r\n")
+  }
+  txt
+}
+
+test_that("a CardioLab export keeps its millivolts and its pressures", {
+  dir <- withr::local_tempdir()
+  time <- seq_len(700)
+  # the pressure only leaves the range of an electrogram part of the way in
+  values <- cbind(0.1 * sin(time / 9), 2 * cos(time / 9),
+                  ifelse(time < 400, 5, 120.5), 0.3 * sin(time / 5))
+  path <- write_text_export(dir, "case", values, c("II", "ABL d", "ART", "CS 1-2"))
+  home <- withr::local_tempdir()
+  gm_convert_text(path, "CardioLab", "case", home, function(...) NULL, chunk = 150L)
+  study <- study_cache(file.path(home, "case.hea"))
+  expect_equal(study@n_samples, 700)
+  expect_equal(study@sample_rate, 977)
+  expect_equal(study@units, c("mV", "mV", "mmHg", "mV"))
+  read <- gm_read_matrix(study, list(begin = 0, end = 700), 1:4)
+  expect_equal(unname(read), round(values, 3), tolerance = 1e-6)
+
+  expect_equal(find_studies(dir)$format, "CardioLab")
+  expect_equal(open_study(path, cache_dir = withr::local_tempdir())@n_samples, 700)
+})
+
+test_that("a LabSystem Pro export is read in counts of its range", {
+  dir <- withr::local_tempdir()
+  counts <- cbind(round(3000 * sin(seq_len(500) / 9)), rep(c(32767, -32768), 250))
+  path <- write_text_export(dir, "case", counts, c("II", "HIS d"), bard = TRUE)
+  study <- open_study(path, cache_dir = withr::local_tempdir())
+  expect_equal(study@sample_rate, 1000)
+  read <- gm_read_matrix(study, list(begin = 0, end = 500), 1:2)
+  expect_equal(unname(read), counts * 5 / 32768, tolerance = 1e-6)
+})

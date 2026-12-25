@@ -24,8 +24,9 @@ A \code{StudyCache}; see \code{\link[=study_cache]{study_cache()}}.
 }
 \description{
 A WFDB record is opened where it is. A LabSystem Pro (Bard), CardioLab
-(Prucka), or MUSE export is read with \pkg{EGM} and converted once to WFDB
-in the cache folder. Either way the overview that makes a long study quick
+(Prucka), or MUSE export is read with the help of \pkg{EGM} and converted
+once to WFDB in the cache folder; a whole case is converted a piece at a
+time, so its size does not matter. Either way the overview that makes a long study quick
 to scroll is built the first time, in the cache folder.
 }
 \seealso{
