@@ -1,0 +1,196 @@
+# The mapped surface in 3D. Plotly draws it: it is already an optional gram
+# dependency, needs no network, and its click events carry a point's identity.
+
+# Red to purple, in the order both CARTO and EnSite use: red is low voltage or
+# early activation, purple is high voltage or late activation
+gm_map_colors <- c("#d7191c", "#fd8d3c", "#fee34a", "#4dac26", "#2c9fd1", "#3f4fb5", "#7b3294")
+gm_map_blank <- "#b9b4ab"
+
+gm_map_labels <- c(
+  bipolar_voltage = "Bipolar voltage (mV)",
+  unipolar_voltage = "Unipolar voltage (mV)",
+  lat = "Local activation time (ms)",
+  impedance = "Impedance (ohm)",
+  force = "Contact force (g)"
+)
+
+# Colour limits a reader expects: 0.5 to 1.5 mV for bipolar scar and border
+# zone, otherwise the middle 96 percent of what is there
+gm_map_limits <- function(field, values) {
+  if (identical(field, "bipolar_voltage")) {
+    return(c(0.5, 1.5))
+  }
+  values <- values[is.finite(values)]
+  if (length(values) == 0L) {
+    return(c(0, 1))
+  }
+  limits <- unname(stats::quantile(values, c(0.02, 0.98)))
+  if (limits[[1L]] == limits[[2L]]) limits + c(-0.5, 0.5) else signif(limits, 3)
+}
+
+gm_map_ramp <- function(values, limits) {
+  share <- (values - limits[[1L]]) / (limits[[2L]] - limits[[1L]])
+  share <- pmin(pmax(share, 0), 1)
+  colors <- rep(gm_map_blank, length(values))
+  known <- is.finite(share)
+  rgb <- grDevices::colorRamp(gm_map_colors)(share[known])
+  colors[known] <- grDevices::rgb(rgb, maxColorValue = 255)
+  colors
+}
+
+# Mapping points sit on the wall, where half of each marker sinks into it. They
+# are drawn a little outside instead, away from the middle of the chamber.
+gm_lift <- function(positions, vertices, share = 0.02) {
+  middle <- colMeans(vertices)
+  out <- sweep(as.matrix(positions), 2, middle)
+  reach <- share * max(apply(vertices, 2, function(v) diff(range(v))))
+  sweep(out * (1 + reach / pmax(sqrt(rowSums(out^2)), reach)), 2, middle, `+`)
+}
+
+#' Draw an electroanatomical map
+#'
+#' Mapping points and ablation points are drawn slightly outside the surface so
+#' that they stay visible.
+#'
+#' @param map A map from [open_map()].
+#' @param field Which value colours the surface, such as `"bipolar_voltage"` or
+#'   `"lat"`. Defaults to the first the map has. Parts of the surface with no
+#'   value are grey.
+#' @param limits Two numbers, the ends of the colour scale. Defaults to 0.5 and
+#'   1.5 mV for bipolar voltage and to the range of the data otherwise.
+#' @param selected `point_id` of a mapping point to mark.
+#' @param lesions Whether to draw ablation points.
+#' @param source Plotly source name, for reading clicks in Shiny. A click on a
+#'   mapping point carries its `point_id` as `customdata`.
+#' @return A plotly widget.
+#' @family map
+#' @export
+plot_map <- function(map,
+                     field = NULL,
+                     limits = NULL,
+                     selected = NULL,
+                     lesions = TRUE,
+                     source = "gram-map") {
+  if (!requireNamespace("plotly", quietly = TRUE)) {
+    stop("plot_map() needs the plotly package", call. = FALSE)
+  }
+  shell <- map$shell
+  field <- field %||% names(shell$fields)[1L]
+  if (length(field) != 1L || is.na(field) || !field %in% names(shell$fields)) {
+    field <- NULL
+  }
+  values <- if (is.null(field)) rep(NA_real_, nrow(shell$vertices)) else shell$fields[[field]]
+  limits <- limits %||% gm_map_limits(field, values)
+  if (!is.numeric(limits) || length(limits) != 2L || any(!is.finite(limits)) ||
+        limits[[1L]] >= limits[[2L]]) {
+    stop("`limits` must be two increasing numbers", call. = FALSE)
+  }
+
+  plot <- plotly::plot_ly(source = source)
+  plot <- plotly::add_trace(
+    plot,
+    type = "mesh3d",
+    x = shell$vertices[, 1], y = shell$vertices[, 2], z = shell$vertices[, 3],
+    # plotly counts vertices from zero
+    i = shell$faces[, 1] - 1, j = shell$faces[, 2] - 1, k = shell$faces[, 3] - 1,
+    vertexcolor = gm_map_ramp(values, limits),
+    lighting = list(ambient = 0.65, diffuse = 0.6, specular = 0.08, roughness = 0.9),
+    flatshading = FALSE,
+    hoverinfo = "skip",
+    showlegend = FALSE
+  )
+
+  points <- shell$points
+  axes <- c("x", "y", "z")
+  points[axes] <- as.data.frame(gm_lift(points[axes], shell$vertices))
+  if (nrow(points) > 0L) {
+    described <- paste0("Point ", points$vendor_point_id)
+    for (name in intersect(names(gm_map_labels), names(points))) {
+      described <- paste0(
+        described, "<br>", gm_map_labels[[name]], ": ",
+        ifelse(is.na(points[[name]]), "none", signif(points[[name]], 3))
+      )
+    }
+    if ("label" %in% names(points)) {
+      described <- paste0(described, "<br>", ifelse(is.na(points$label), "", points$label))
+    }
+    plot <- plotly::add_trace(
+      plot,
+      type = "scatter3d", mode = "markers",
+      x = points$x, y = points$y, z = points$z,
+      customdata = points$point_id,
+      text = described, hoverinfo = "text",
+      marker = list(
+        size = 4.5, color = "#ffffff", line = list(color = "#2a2520", width = 1)
+      ),
+      name = "Mapping points"
+    )
+  }
+  if (lesions && !is.null(shell$lesions) && nrow(shell$lesions) > 0L) {
+    burned <- gm_lift(shell$lesions[axes], shell$vertices)
+    plot <- plotly::add_trace(
+      plot,
+      type = "scatter3d", mode = "markers",
+      x = burned[, 1], y = burned[, 2], z = burned[, 3],
+      hoverinfo = "name",
+      marker = list(size = 5.5, color = "#7a1f1f", opacity = 0.9),
+      name = "Ablation"
+    )
+  }
+  at <- if (is.null(selected)) integer() else which(points$point_id == selected)
+  if (length(at) == 1L) {
+    plot <- plotly::add_trace(
+      plot,
+      type = "scatter3d", mode = "markers",
+      x = points$x[at], y = points$y[at], z = points$z[at],
+      hoverinfo = "skip",
+      marker = list(size = 13, color = "#111111", symbol = "circle-open",
+                    line = list(color = "#111111", width = 4)),
+      name = "Selected"
+    )
+  }
+  if (!is.null(field)) {
+    # vertex colours have no colour bar of their own; an unseen point carries it
+    steps <- seq(0, 1, length.out = length(gm_map_colors))
+    plot <- plotly::add_trace(
+      plot,
+      type = "scatter3d", mode = "markers",
+      x = shell$vertices[1, 1], y = shell$vertices[1, 2], z = shell$vertices[1, 3],
+      hoverinfo = "skip", showlegend = FALSE,
+      marker = list(
+        size = 0.01, opacity = 0, color = limits[[1L]],
+        cmin = limits[[1L]], cmax = limits[[2L]], showscale = TRUE,
+        colorscale = lapply(seq_along(steps), function(i) {
+          list(steps[[i]], gm_map_colors[[i]])
+        }),
+        colorbar = list(
+          title = list(
+            text = if (field %in% names(gm_map_labels)) gm_map_labels[[field]] else field,
+            side = "right"
+          ),
+          len = 0.7, thickness = 14
+        )
+      )
+    )
+  }
+
+  # true proportions, as large as the frame allows
+  size <- apply(shell$vertices, 2, function(v) diff(range(v)))
+  size <- as.list(1.6 * size / max(size))
+  names(size) <- axes
+  hidden <- list(visible = FALSE, showspikes = FALSE)
+  plot <- plotly::layout(
+    plot,
+    scene = list(
+      xaxis = hidden, yaxis = hidden, zaxis = hidden,
+      aspectmode = "manual", aspectratio = size,
+      camera = list(projection = list(type = "orthographic"))
+    ),
+    # keep the reader's view when the colours or the selection change
+    uirevision = map$map_id,
+    margin = list(l = 0, r = 0, t = 0, b = 0),
+    paper_bgcolor = "rgba(0,0,0,0)",
+    legend = list(orientation = "h", x = 0, y = 0)
+  )
+  plotly::config(plot, displaylogo = FALSE)
+}

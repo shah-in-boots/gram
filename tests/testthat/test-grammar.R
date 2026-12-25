@@ -19,7 +19,9 @@ test_that("the verb environment is sealed", {
   expect_identical(parent.env(env), emptyenv())
   expect_setequal(
     ls(env),
-    c("tracing", "at", "reveal", "add_arrow", "emphasize", "c", ":")
+    c("tracing", "at", "reveal", "add_arrow", "emphasize", "add_label",
+      "add_caliper", "highlight", "focus", "zoom", "caption", "clear_marks",
+      "pause", "c", ":")
   )
 })
 

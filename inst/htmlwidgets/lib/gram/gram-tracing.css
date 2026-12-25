@@ -8,7 +8,9 @@
   --gram-rule: #d0c0a0;
   --gram-muted: #6b6660;
   --gram-arrow: #b03a2e;
-  --gram-mark: #c97035;
+  --gram-mark: #a85a22;
+  --gram-measure: #2f6f9f;
+  --gram-band: #f0d9a8;
 
   display: flex;
   flex-direction: column;
@@ -38,7 +40,6 @@
 
 .gram-trace {
   fill: none;
-  stroke: var(--gram-ink);
   stroke-width: 1.6;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -74,6 +75,95 @@
   font: 500 15px ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
   text-anchor: middle;
   opacity: 0;
+}
+
+/* a named deflection: a dot on the trace and its letter above it */
+.gram-tag {
+  opacity: 0;
+}
+
+.gram-tag circle {
+  fill: var(--gram-arrow);
+}
+
+.gram-tag text {
+  fill: var(--gram-arrow);
+  stroke: var(--gram-paper);
+  stroke-width: 4;
+  paint-order: stroke;
+  font: 700 18px ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  text-anchor: middle;
+}
+
+.gram-caliper {
+  fill: none;
+  stroke: var(--gram-measure);
+  stroke-width: 1.8;
+}
+
+.gram-measure {
+  fill: var(--gram-measure);
+  stroke: var(--gram-paper);
+  stroke-width: 4;
+  paint-order: stroke;
+  font-weight: 700;
+}
+
+.gram-band {
+  opacity: 0;
+}
+
+.gram-band rect {
+  fill: var(--gram-band);
+}
+
+.gram-band text {
+  fill: var(--gram-mark);
+  font: 600 14px ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  text-anchor: middle;
+}
+
+.gram-scale path {
+  fill: none;
+  stroke: var(--gram-muted);
+  stroke-width: 1.4;
+}
+
+.gram-scale text {
+  fill: var(--gram-muted);
+  font: 500 12px ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  text-anchor: middle;
+}
+
+/* --- presenting --------------------------------------------------- */
+
+.gram-tracing-caption {
+  flex: none;
+  min-height: 1.6em;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--gram-ink);
+  font: 500 20px/1.4 ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+}
+
+.gram-tracing-holder:fullscreen {
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.gram-tracing-holder:fullscreen .gram-tracing-caption {
+  font-size: 32px;
+}
+
+.gram-tracing-step {
+  align-self: center;
+  margin-left: auto;
+  color: var(--gram-muted);
+  font: 500 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.gram-picking .gram-tracing {
+  cursor: crosshair;
 }
 
 /* --- controls ---------------------------------------------------- */

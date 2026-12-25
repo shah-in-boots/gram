@@ -1,0 +1,100 @@
+# A small study with surface leads that never repeat, so that a cut from it has
+# one right place, and a "map recording" cut from it at another rate and size
+rhythm_study <- function(dir, rate = 500, seconds = 60) {
+  n <- rate * seconds
+  time <- (seq_len(n) - 1) / rate
+  beats <- gm_with_seed(3, cumsum(stats::runif(70, 0.6, 1.1)))
+  beats <- beats[beats < seconds - 0.5]
+  size <- gm_with_seed(4, stats::runif(length(beats), 0.7, 1.3))
+  wave <- function(delay, width) {
+    rowSums(vapply(seq_along(beats), function(i) {
+      size[[i]] * exp(-((time - beats[[i]] - delay) / width)^2)
+    }, double(n)))
+  }
+  m <- cbind(II = wave(0, 0.02), V1 = -wave(0.01, 0.015) + 0.3 * wave(0.2, 0.05),
+             aVF = 0.8 * wave(0.005, 0.03), `HIS d` = wave(-0.045, 0.004))
+  gm_write_record(m, colnames(m), rate, file.path(dir, "study"), "study")
+  list(path = file.path(dir, "study", "study.hea"), m = m, rate = rate)
+}
+
+test_that("a folder is searched for recordings and maps", {
+  dir <- withr::local_tempdir()
+  made <- rhythm_study(dir, seconds = 5)
+  writeLines("not a study", file.path(dir, "notes.txt"))
+  found <- find_studies(dir)
+  expect_equal(nrow(found), 1L)
+  expect_equal(found$kind, "signal")
+  expect_equal(found$format, "WFDB")
+  expect_error(find_studies(file.path(dir, "absent")))
+})
+
+test_that("a recording opens without a file being written beside it", {
+  dir <- withr::local_tempdir()
+  cache <- withr::local_tempdir()
+  made <- rhythm_study(dir, seconds = 20)
+  before <- list.files(dir, recursive = TRUE)
+  study <- open_study(made$path, cache_dir = cache)
+  expect_equal(study@channels, colnames(made$m))
+  expect_equal(list.files(dir, recursive = TRUE), before)
+  read <- gm_read_matrix(study, list(begin = 100, end = 200), 1:4)
+  expect_equal(unname(read), unname(made$m[101:200, ]), tolerance = 1e-3)
+})
+
+test_that("a mapping recording is found where it was cut from", {
+  dir <- withr::local_tempdir()
+  cache <- withr::local_tempdir()
+  made <- rhythm_study(dir)
+  study <- open_study(made$path, cache_dir = cache)
+
+  # 2.5 s from 31 s, at 1000 Hz and 0.8 size, with an unrelated electrogram
+  cut <- made$m[31 * 500 + seq_len(1250), c("II", "V1", "aVF")]
+  cut <- 0.8 * gm_resample(cut, 500, 1000)
+  cut <- cbind(cut, `MAP BI` = gm_with_seed(5, stats::rnorm(nrow(cut), 0, 0.1)))
+  gm_write_record(cut, colnames(cut), 1000, file.path(dir, "map"), "map")
+  map <- open_study(file.path(dir, "map", "map.hea"), cache_dir = cache)
+  window <- list(begin = 0, end = map@n_samples)
+
+  found <- locate_recording(study, map, window)
+  expect_equal(found$begin / 500, 31, tolerance = 0.002 / 31)
+  expect_gt(found$r, 0.98)
+  expect_gt(found$r - found$runner_up, 0.02)
+  expect_match(gm_verdict(found, 500), "Nowhere else")
+
+  both <- compare_recordings(study, map, window, found$begin)
+  expect_equal(nrow(both$study), nrow(both$map))
+  expect_setequal(both$leads$lead, c("II", "V1", "aVF"))
+  expect_equal(both$leads$amplitude_ratio, rep(0.8, 3), tolerance = 0.03)
+  expect_true(all(abs(both$leads$offset_ms) <= 2))
+})
+
+test_that("recordings with no lead in common are refused", {
+  dir <- withr::local_tempdir()
+  cache <- withr::local_tempdir()
+  study <- open_study(rhythm_study(dir, seconds = 10)$path, cache_dir = cache)
+  gm_write_record(cbind(X = sin(1:2500)), "MAP BI", 1000, file.path(dir, "m"), "m")
+  map <- open_study(file.path(dir, "m", "m.hea"), cache_dir = cache)
+  expect_error(locate_recording(study, map, list(begin = 0, end = 2500)), "lead")
+})
+
+test_that("an ambiguous or poor match is described as one", {
+  expect_match(gm_verdict(list(begin = 0, r = 0.99, runner_up = 0.985), 1000), "another place")
+  expect_match(gm_verdict(list(begin = 0, r = 0.5, runner_up = 0.2), 1000), "No convincing")
+})
+
+test_that("a map is drawn with its points selectable", {
+  skip_if_not_installed("plotly")
+  map <- list(map_id = "m", shell = list(
+    vertices = rbind(c(0, 0, 0), c(10, 0, 0), c(0, 10, 0), c(0, 0, 10)),
+    faces = rbind(c(1, 2, 3), c(1, 2, 4), c(1, 3, 4), c(2, 3, 4)),
+    fields = list(bipolar_voltage = c(0.2, 1, NA, 3)),
+    points = data.frame(point_id = c("a", "b"), vendor_point_id = c("1", "2"),
+                        x = c(10, 0), y = c(0, 10), z = 0, nearest_vertex = 2:3),
+    lesions = NULL
+  ))
+  traces <- plotly::plotly_build(plot_map(map, selected = "b"))$x$data
+  names <- vapply(traces, function(t) t$name %||% "", "")
+  expect_true(all(c("Mapping points", "Selected") %in% names))
+  expect_equal(as.character(traces[[match("Mapping points", names)]]$customdata), c("a", "b"))
+  expect_equal(gm_map_ramp(c(0.2, NA, 3), c(0.5, 1.5)), c("#D7191C", gm_map_blank, "#7B3294"))
+  expect_error(plot_map(map, limits = c(2, 1)), "increasing")
+})

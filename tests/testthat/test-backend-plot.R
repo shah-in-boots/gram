@@ -59,7 +59,7 @@ test_that("gram_plot rejects panels a renderer cannot draw", {
   )
   expect_error(
     gram_plot(list(list(x = 1:3, y = 1:3)), panel_height = 40),
-    "at least 80"
+    "at least 50"
   )
 })
 

@@ -23,11 +23,16 @@
 gm_build_uplot_spec <- function(panels, window, scale, panel_height) {
   list(
     panels = lapply(panels, function(panel) {
-      list(
+      drawn <- list(
         stroke = panel$color %||% "#111",
         x = panel$x,
         y = panel$y
       )
+      if (!is.null(panel$y2)) {
+        drawn$y2 <- panel$y2
+        drawn$stroke2 <- panel$color2
+      }
+      drawn
     }),
     x_axis_label = switch(scale$kind, elapsed = "Time (s)", index = "Sample", NULL),
     x_is_time = identical(scale$kind, "timestamp"),

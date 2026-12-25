@@ -19,6 +19,14 @@ gram_verbs <- function(cache) {
   env$reveal <- reveal
   env$add_arrow <- add_arrow
   env$emphasize <- emphasize
+  env$add_label <- add_label
+  env$add_caliper <- add_caliper
+  env$highlight <- highlight
+  env$focus <- focus
+  env$zoom <- zoom
+  env$caption <- caption
+  env$clear_marks <- clear_marks
+  env$pause <- pause
 
   env$c <- c
   env$`:` <- `:`

@@ -22,6 +22,14 @@ Draw the traces on, like pen on paper
 \seealso{
 Other tracing verbs:
 \code{\link[=add_arrow]{add_arrow()}},
-\code{\link[=emphasize]{emphasize()}}
+\code{\link[=add_caliper]{add_caliper()}},
+\code{\link[=add_label]{add_label()}},
+\code{\link[=caption]{caption()}},
+\code{\link[=clear_marks]{clear_marks()}},
+\code{\link[=emphasize]{emphasize()}},
+\code{\link[=focus]{focus()}},
+\code{\link[=highlight]{highlight()}},
+\code{\link[=pause]{pause()}},
+\code{\link[=zoom]{zoom()}}
 }
 \concept{tracing verbs}

@@ -46,6 +46,7 @@ an empty script. Verbs append operations to it.
 Other tracing:
 \code{\link[=at]{at()}},
 \code{\link[=gram_tracing]{gram_tracing()}},
+\code{\link[=save_tracing]{save_tracing()}},
 \code{\link[=tracing_spec]{tracing_spec()}}
 }
 \concept{tracing}

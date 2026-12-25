@@ -41,6 +41,9 @@
 #'   numbers, `"elapsed"` for elapsed seconds, or `"timestamp"` for Unix
 #'   timestamps.
 #' @param panel_height Height of each channel panel in CSS pixels.
+#' @param markers Optional data frame of vertical lines to draw across every
+#'   panel: `x` in the units of the panels, and optional `label` and `color`.
+#'   Drawn by the uPlot backend only.
 #' @param width,height Optional widget dimensions.
 #' @param elementId Optional HTML element id.
 #' @return An `htmlwidget`.
@@ -55,6 +58,7 @@ gram_plot <- function(
   backend = c("uplot", "plotly"),
   scale = list(kind = "index", rate = 1),
   panel_height = 120,
+  markers = NULL,
   width = NULL,
   height = NULL,
   elementId = NULL
@@ -80,8 +84,8 @@ gram_plot <- function(
     )
   }
 
-  if (length(panel_height) != 1L || !is.finite(panel_height) || panel_height < 80) {
-    stop("`panel_height` must be a single number of at least 80", call. = FALSE)
+  if (length(panel_height) != 1L || !is.finite(panel_height) || panel_height < 50) {
+    stop("`panel_height` must be a single number of at least 50", call. = FALSE)
   }
 
   chosen <- gm_get_backend(backend)
@@ -91,7 +95,10 @@ gram_plot <- function(
   # core, not the adapter, draws them; I() keeps one label an array.
   x <- list(
     backend = backend,
-    spec = chosen$spec(panels, window, scale, panel_height),
+    spec = gm_add_markers(
+      chosen$spec(panels, window, scale, panel_height),
+      markers
+    ),
     labels = I(vapply(panels, function(panel) panel$label %||% "", character(1))),
     window = window,
     extent = extent
@@ -234,10 +241,38 @@ gm_validate_panels <- function(panels) {
     if (!is.null(panel$color)) {
       keep$color <- as.character(panel$color)[[1L]]
     }
+    # a second trace on the same samples, for comparing two recordings
+    if (!is.null(panel$y2)) {
+      if (!is.numeric(panel$y2) || length(panel$y2) != length(panel$x)) {
+        stop("`y2` must be numeric and as long as `x`; ", where, " is not", call. = FALSE)
+      }
+      keep$y2 <- I(as.double(panel$y2))
+      keep$color2 <- as.character(panel$color2 %||% "#b03a2e")[[1L]]
+    }
     keep$x <- I(as.double(panel$x))
     keep$y <- I(as.double(panel$y))
     keep
   })
+}
+
+# Vertical lines across every panel, at positions in the units of `x`. They sit
+# beside the backend's own spec rather than in it: what to mark is the
+# controller's decision, and a backend that cannot draw them ignores them.
+gm_add_markers <- function(spec, markers) {
+  if (is.null(markers) || nrow(markers) == 0L) {
+    return(spec)
+  }
+  if (!is.numeric(markers$x) || any(!is.finite(markers$x))) {
+    stop("`markers` must hold finite positions in `x`", call. = FALSE)
+  }
+  spec$markers <- lapply(seq_len(nrow(markers)), function(i) {
+    list(
+      x = markers$x[[i]],
+      label = as.character((markers$label %||% rep("", nrow(markers)))[[i]]),
+      color = as.character((markers$color %||% rep("#b03a2e", nrow(markers)))[[i]])
+    )
+  })
+  spec
 }
 
 gm_validate_range <- function(range, arg) {
