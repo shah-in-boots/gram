@@ -199,7 +199,8 @@
         tl.add(
           v.svg.createDrawable(targets),
           { draw: ["0 0", "0 1"], duration: dur(op.duration) },
-          "-=150"
+          // run into the verb before, but never back across a pause
+          tl.duration > (stops[stops.length - 1] || 0) ? "-=150" : undefined
         );
       }
 
