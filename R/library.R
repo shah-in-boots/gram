@@ -10,7 +10,8 @@
 #'
 #' Walks `dir` and reports the recordings and maps gram can open. It goes by
 #' file names and the first lines of candidate files, so it is quick on large
-#' studies. A folder recognised as one mapping export is one row, and is not
+#' studies. A mapping export still in its `.zip` is listed too, unless it has
+#' been unpacked beside it. A folder recognised as one mapping export is one row, and is not
 #' searched further.
 #'
 #' @param dir Folder to search.
@@ -71,6 +72,13 @@ find_studies <- function(dir, depth = 6, max_folders = 2000) {
       format <- gm_detect_signal(file)
       if (!is.na(format)) {
         add("signal", format, file)
+      } else if (has_mesh && grepl("\\.zip$", file, ignore.case = TRUE) &&
+                   !dir.exists(tools::file_path_sans_ext(file))) {
+        # an archive already unpacked beside itself would be listed twice
+        format <- gm_detect_zipped_map(file)
+        if (!is.na(format)) {
+          add("map", format, file)
+        }
       }
     }
     if (here$depth < depth) {
@@ -91,6 +99,22 @@ find_studies <- function(dir, depth = 6, max_folders = 2000) {
   out <- out[order(out$kind, out$format == "MUSE", tolower(out$name)), ]
   rownames(out) <- NULL
   out
+}
+
+# Which mapping system a zipped export came from, or NA, from the names inside
+gm_detect_zipped_map <- function(file) {
+  inside <- tryCatch(
+    suppressWarnings(basename(utils::unzip(file, list = TRUE)$Name)),
+    error = function(e) character()
+  )
+  has <- function(pattern) any(grepl(pattern, inside))
+  if (has("(_car\\.txt|_Points?_Export\\.xml)$") && has("\\.mesh$")) {
+    "CARTO 3"
+  } else if (has("(Landmark|Model).*\\.xml$") && has("^(DxL|Map_).*\\.csv$")) {
+    "EnSite"
+  } else {
+    NA_character_
+  }
 }
 
 # Which recording system a file came from, or NA. The extension narrows it and

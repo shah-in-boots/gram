@@ -20,7 +20,8 @@ A data frame with one row per item: \code{kind} (\code{"signal"} or \code{"map"}
 \description{
 Walks \code{dir} and reports the recordings and maps gram can open. It goes by
 file names and the first lines of candidate files, so it is quick on large
-studies. A folder recognised as one mapping export is one row, and is not
+studies. A mapping export still in its \code{.zip} is listed too, unless it has
+been unpacked beside it. A folder recognised as one mapping export is one row, and is not
 searched further.
 }
 \seealso{

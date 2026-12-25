@@ -171,3 +171,22 @@ test_that("a LabSystem Pro export is read in counts of its range", {
   read <- gm_read_matrix(study, list(begin = 0, end = 500), 1:2)
   expect_equal(unname(read), counts * 5 / 32768, tolerance = 1e-6)
 })
+
+test_that("a zipped mapping export is listed until it is unpacked", {
+  skip_if_not_installed("MESH")
+  skip_if(!nzchar(Sys.which("zip")), "no zip program")
+  dir <- withr::local_tempdir()
+  source <- withr::local_tempdir()
+  file.create(file.path(source, c("Study.xml", "1-LV_car.txt", "1-LV.mesh")))
+  withr::with_dir(source, utils::zip(
+    file.path(dir, "case.zip"), list.files(), flags = "-q", zip = Sys.which("zip")
+  ))
+  withr::with_dir(source, utils::zip(
+    file.path(dir, "other.zip"), "Study.xml", flags = "-q", zip = Sys.which("zip")
+  ))
+  found <- find_studies(dir)
+  expect_equal(found$name, "case.zip")
+  expect_equal(found$format, "CARTO 3")
+  dir.create(file.path(dir, "case"))
+  expect_equal(nrow(find_studies(dir)), 0L)
+})
