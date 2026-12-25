@@ -190,3 +190,28 @@ test_that("a zipped mapping export is listed until it is unpacked", {
   dir.create(file.path(dir, "case"))
   expect_equal(nrow(find_studies(dir)), 0L)
 })
+
+test_that("the app sends a map once and can address its parts", {
+  skip_if_not_installed("plotly")
+  map <- list(map_id = "m", shell = list(
+    vertices = rbind(c(0, 0, 0), c(10, 0, 0), c(0, 10, 0), c(0, 0, 10)),
+    faces = rbind(c(1, 2, 3), c(1, 2, 4)),
+    fields = data.frame(bipolar_voltage = c(0.2, 1, 2, NA)),
+    points = data.frame(point_id = c("a", "b"), vendor_point_id = 1:2,
+                        x = c(10, 0), y = c(0, 10), z = 0),
+    lesions = data.frame(x = 1, y = 1, z = 1)
+  ))
+  widget <- gm_map_widget(plot_map(map, lesions = FALSE))
+  expect_equal(
+    gm_map_traces(widget),
+    c(surface = 0L, points = 1L, lesions = 2L, selected = 3L, scale = 4L)
+  )
+  # with nothing chosen the mark is there, ready, but not shown
+  expect_false(widget$x$data[[4]]$visible)
+  expect_false(widget$x$data[[3]]$visible)
+  expect_null(widget$x$attrs)
+  # the mark moves to exactly where the point is drawn
+  mark <- gm_map_mark(map, "b")
+  expect_equal(mark$y, widget$x$data[[2]]$y[[2]])
+  expect_null(gm_map_mark(map, "zz"))
+})

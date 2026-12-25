@@ -47,10 +47,45 @@ gm_lift <- function(positions, vertices, share = 0.02) {
   sweep(out * (1 + reach / pmax(sqrt(rowSums(out^2)), reach)), 2, middle, `+`)
 }
 
+# Where the mark of a selected point goes, on the lifted position
+gm_map_mark <- function(map, selected) {
+  points <- map$shell$points
+  at <- if (is.null(selected)) integer() else which(points$point_id == selected)
+  if (length(at) != 1L) {
+    return(NULL)
+  }
+  as.list(gm_lift(points[at, c("x", "y", "z")], map$shell$vertices)[1L, ])
+}
+
+gm_map_title <- function(field) {
+  if (field %in% names(gm_map_labels)) gm_map_labels[[field]] else field
+}
+
+# The drawn map as the app sends it. A plotly widget carries its data twice,
+# once as given and once as built, and reports every hover and every turn of the
+# map back to R. The browser needs the data once, and gram listens to clicks.
+gm_map_widget <- function(plot) {
+  plot <- plotly::plotly_build(plot)
+  plot$x[c("attrs", "cur_data", "visdat")] <- NULL
+  plot$x$shinyEvents <- I("plotly_click")
+  plot
+}
+
+# Which trace is which, counted from zero as plotly does. The app changes these
+# in place: sending a whole map again for every click is what makes one slow.
+gm_map_traces <- function(widget) {
+  stats::setNames(
+    seq_along(widget$x$data) - 1L,
+    vapply(widget$x$data, function(trace) trace$meta[[1L]], "")
+  )
+}
+
 #' Draw an electroanatomical map
 #'
 #' Mapping points and ablation points are drawn slightly outside the surface so
-#' that they stay visible.
+#' that they stay visible. Drag to turn the map freely, scroll to zoom, and drag
+#' with the right button to move it. The browser's graphics hardware does that
+#' on its own; nothing is computed in R while the map is being handled.
 #'
 #' @param map A map from [open_map()].
 #' @param field Which value colours the surface, such as `"bipolar_voltage"` or
@@ -89,7 +124,7 @@ plot_map <- function(map,
   plot <- plotly::plot_ly(source = source)
   plot <- plotly::add_trace(
     plot,
-    type = "mesh3d",
+    type = "mesh3d", meta = "surface",
     x = shell$vertices[, 1], y = shell$vertices[, 2], z = shell$vertices[, 3],
     # plotly counts vertices from zero
     i = shell$faces[, 1] - 1, j = shell$faces[, 2] - 1, k = shell$faces[, 3] - 1,
@@ -116,7 +151,7 @@ plot_map <- function(map,
     }
     plot <- plotly::add_trace(
       plot,
-      type = "scatter3d", mode = "markers",
+      type = "scatter3d", mode = "markers", meta = "points",
       x = points$x, y = points$y, z = points$z,
       customdata = points$point_id,
       text = described, hoverinfo = "text",
@@ -128,23 +163,26 @@ plot_map <- function(map,
       name = "Mapping points"
     )
   }
-  if (lesions && !is.null(shell$lesions) && nrow(shell$lesions) > 0L) {
+  if (!is.null(shell$lesions) && nrow(shell$lesions) > 0L) {
     burned <- gm_lift(shell$lesions[axes], shell$vertices)
     plot <- plotly::add_trace(
       plot,
-      type = "scatter3d", mode = "markers",
+      type = "scatter3d", mode = "markers", meta = "lesions",
+      visible = isTRUE(lesions),
       x = burned[, 1], y = burned[, 2], z = burned[, 3],
       hoverinfo = "name",
       marker = list(size = 5.5, color = "#7a1f1f", opacity = 0.9),
       name = "Ablation"
     )
   }
-  at <- if (is.null(selected)) integer() else which(points$point_id == selected)
-  if (length(at) == 1L) {
+  if (nrow(points) > 0L) {
+    mark <- gm_map_mark(map, selected)
     plot <- plotly::add_trace(
       plot,
-      type = "scatter3d", mode = "markers",
-      x = points$x[at], y = points$y[at], z = points$z[at],
+      type = "scatter3d", mode = "markers", meta = "selected",
+      visible = !is.null(mark),
+      x = mark$x %||% points$x[[1L]], y = mark$y %||% points$y[[1L]],
+      z = mark$z %||% points$z[[1L]],
       hoverinfo = "skip",
       marker = list(size = 13, color = "#111111", symbol = "circle-open",
                     line = list(color = "#111111", width = 4)),
@@ -156,7 +194,7 @@ plot_map <- function(map,
     steps <- seq(0, 1, length.out = length(gm_map_colors))
     plot <- plotly::add_trace(
       plot,
-      type = "scatter3d", mode = "markers",
+      type = "scatter3d", mode = "markers", meta = "scale",
       x = shell$vertices[1, 1], y = shell$vertices[1, 2], z = shell$vertices[1, 3],
       hoverinfo = "skip", showlegend = FALSE,
       marker = list(
@@ -166,10 +204,7 @@ plot_map <- function(map,
           list(steps[[i]], gm_map_colors[[i]])
         }),
         colorbar = list(
-          title = list(
-            text = if (field %in% names(gm_map_labels)) gm_map_labels[[field]] else field,
-            side = "right"
-          ),
+          title = list(text = gm_map_title(field), side = "right"),
           len = 0.7, thickness = 14
         )
       )
@@ -186,13 +221,17 @@ plot_map <- function(map,
     scene = list(
       xaxis = hidden, yaxis = hidden, zaxis = hidden,
       aspectmode = "manual", aspectratio = size,
+      # free rotation; the default keeps one axis upright
+      dragmode = "orbit",
       camera = list(projection = list(type = "orthographic"))
     ),
     # keep the reader's view when the colours or the selection change
     uirevision = map$map_id,
     margin = list(l = 0, r = 0, t = 0, b = 0),
     paper_bgcolor = "rgba(0,0,0,0)",
+    modebar = list(bgcolor = "rgba(0,0,0,0)", color = "#8d867b",
+                   activecolor = "#2a2520"),
     legend = list(orientation = "h", x = 0, y = 0)
   )
-  plotly::config(plot, displaylogo = FALSE)
+  plotly::config(plot, displaylogo = FALSE, scrollZoom = TRUE)
 }

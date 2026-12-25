@@ -506,6 +506,38 @@ mapUI <- function(id) {
   )
 }
 
+# Change the drawn surface from one state to another, touching only the traces
+# that differ
+gm_update_surface <- function(session, map, traces, from, to) {
+  proxy <- plotly::plotlyProxy("surface", session, deferUntilFlush = FALSE)
+  restyle <- function(trace, ...) {
+    if (trace %in% names(traces)) {
+      plotly::plotlyProxyInvoke(proxy, "restyle", list(...), list(traces[[trace]]))
+    }
+  }
+  if (!identical(from$point, to$point)) {
+    mark <- gm_map_mark(map, to$point)
+    if (is.null(mark)) {
+      restyle("selected", visible = FALSE)
+    } else {
+      # a restyle takes one entry per trace, so each value is a list in a list
+      restyle("selected", visible = TRUE, x = list(list(mark$x)),
+              y = list(list(mark$y)), z = list(list(mark$z)))
+    }
+  }
+  if (!identical(from$lesions, to$lesions)) {
+    restyle("lesions", visible = to$lesions)
+  }
+  recolour <- !identical(from[c("field", "limits")], to[c("field", "limits")])
+  if (recolour && length(to$field) == 1L && !is.na(to$field)) {
+    values <- map$shell$fields[[to$field]]
+    limits <- to$limits %||% gm_map_limits(to$field, values)
+    restyle("surface", vertexcolor = list(gm_map_ramp(values, limits)))
+    restyle("scale", marker.cmin = limits[[1L]], marker.cmax = limits[[2L]],
+            marker.colorbar.title.text = gm_map_title(to$field))
+  }
+}
+
 mapServer <- function(id, map, choose_map, present, go) {
   shiny::moduleServer(id, function(input, output, session) {
     output$ready <- shiny::reactive(!is.null(map()))
@@ -571,18 +603,40 @@ mapServer <- function(id, map, choose_map, present, go) {
     })
 
     surface_drawn <- shiny::reactiveVal(FALSE)
-    output$surface <- plotly::renderPlotly({
-      shiny::req(map())
-      session$onFlushed(function() surface_drawn(TRUE))
+    # What the surface should show now
+    shown <- shiny::reactive({
+      fields <- names(map()$shell$fields)
+      # the menus still hold the last map's choices just after a new one opens
+      field <- if (isTRUE(input$field %in% fields)) input$field else fields[1L]
       limits <- c(input$low, input$high)
       if (length(limits) != 2L || anyNA(limits) || limits[[1L]] >= limits[[2L]]) {
         limits <- NULL
       }
+      list(field = field, limits = limits, point = point(),
+           lesions = isTRUE(input$lesions))
+    })
+    # The map is sent once. After that only what changed is, so turning it
+    # stays smooth and choosing a point does not send thousands again.
+    sent <- new.env(parent = emptyenv())
+    output$surface <- plotly::renderPlotly({
+      shiny::req(map())
+      want <- shiny::isolate(shown())
+      shiny::isolate(surface_drawn(FALSE))
+      session$onFlushed(function() surface_drawn(TRUE))
       plot <- plot_map(
-        map(), field = input$field, limits = limits, selected = point(),
-        lesions = isTRUE(input$lesions), source = source
+        map(), field = want$field, limits = want$limits, selected = want$point,
+        lesions = want$lesions, source = source
       )
-      plotly::event_register(plot, "plotly_click")
+      sent$state <- want
+      plot <- gm_map_widget(plot)
+      sent$traces <- gm_map_traces(plot)
+      plot
+    })
+    shiny::observe({
+      shiny::req(surface_drawn(), map())
+      want <- shown()
+      gm_update_surface(session, map(), sent$traces, sent$state, want)
+      sent$state <- want
     })
 
     current <- shiny::reactive({

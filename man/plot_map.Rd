@@ -35,6 +35,8 @@ A plotly widget.
 }
 \description{
 Mapping points and ablation points are drawn slightly outside the surface so
-that they stay visible.
+that they stay visible. Drag to turn the map freely, scroll to zoom, and drag
+with the right button to move it. The browser's graphics hardware does that
+on its own; nothing is computed in R while the map is being handled.
 }
 \concept{map}
