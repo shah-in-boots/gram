@@ -550,8 +550,8 @@ mapServer <- function(id, map, choose_map, present, go) {
       index <- map()$mesh@map_index
       if (nrow(index) < 2L) return(NULL)
       shiny::selectInput(
-        session$ns("map"), NULL, stats::setNames(index$map_id, index$name),
-        selected = map()$map_id, width = "11rem"
+        session$ns("map"), NULL, stats::setNames(index$map_id, gm_map_names(index)),
+        selected = map()$map_id, width = "15rem"
       )
     })
     shiny::observeEvent(input$map, {
@@ -640,20 +640,16 @@ mapServer <- function(id, map, choose_map, present, go) {
     })
 
     current <- shiny::reactive({
-      shiny::req(map()$signal, point())
-      gm_point_window(map(), point())
+      shiny::req(map(), point())
+      point_signal(map(), point())
     })
     output$egm <- render_gram_plot({
       shiny::req(current())
-      view <- gm_read_panels(map()$signal, current(), resolution = "raw")
-      rate <- map()$signal@sample_rate
-      start <- current()$begin / rate
-      panels <- lapply(view$panels, function(panel) {
-        panel$x <- panel$x - start
-        panel
-      })
+      view <- gm_read_panels(
+        current(), list(begin = 0, end = current()@n_samples), resolution = "raw"
+      )
       gram_plot(
-        panels, scale = list(kind = "elapsed"), panel_height = 60,
+        view$panels, scale = list(kind = "elapsed"), panel_height = 60,
         markers = gm_point_markers(map(), point())
       )
     })
@@ -663,12 +659,12 @@ mapServer <- function(id, map, choose_map, present, go) {
     })
 
     shiny::observeEvent(input$present, {
-      if (is.null(map()$signal) || is.null(current())) {
+      if (is.null(current())) {
         shiny::showNotification("This point has no recording.", type = "warning")
         return()
       }
-      present(map()$signal, current(),
-              seq_len(min(6L, length(map()$signal@channels))))
+      present(current(), list(begin = 0, end = current()@n_samples),
+              seq_len(min(6L, length(current()@channels))))
     })
     shiny::observeEvent(input$compare, go("Compare"))
     point
@@ -682,10 +678,24 @@ gm_update_limits <- function(session, map, field) {
   shiny::updateNumericInput(session, "high", value = limits[[2L]])
 }
 
+# A study is one patient with several maps, told apart by chamber and rhythm
+gm_map_names <- function(index) {
+  context <- function(name) {
+    value <- index[[name]] %||% rep(NA_character_, nrow(index))
+    # not when the map's name says it already
+    said <- mapply(grepl, value, index$name, fixed = TRUE)
+    ifelse(is.na(value) | said, "", value)
+  }
+  context <- trimws(paste(context("chamber"), context("rhythm")))
+  paste0(index$name, ifelse(nzchar(context), paste0(" (", context, ")"), ""))
+}
+
 # Timing marks a map carries for one point, in seconds from its start
 gm_point_markers <- function(map, point_id, offset = 0) {
   row <- map$shell$points[map$shell$points$point_id == point_id, ]
-  rate <- map$signal@sample_rate
+  rate <- map$recordings$points$sample_rate[
+    match(point_id, map$recordings$points$point_id)
+  ]
   marks <- list(
     reference_sample = c("Ref", "#2f6f9f"), lat_sample = c("LAT", "#b03a2e"),
     onset_sample = c("Onset", "#a85a22"), end_sample = c("End", "#a85a22")
@@ -704,7 +714,7 @@ gm_describe_point <- function(map, point_id) {
   said <- paste("Point", row$vendor_point_id)
   traces <- map$recordings$traces
   electrode <- traces$channel[
-    traces$point_id == point_id & traces$record_channel == "MAP BI"
+    traces$point_id == point_id & traces$role == "MAP BI"
   ]
   if (length(electrode)) said <- c(said, paste("recorded on", electrode[[1L]]))
   for (name in intersect(names(gm_map_labels), names(row))) {
@@ -744,6 +754,7 @@ compareUI <- function(id) {
                               class = "btn-primary btn-sm"),
           shiny::actionButton(ns("search_view"), "Search only what the Study tab shows",
                               class = "btn-sm"),
+          shiny::actionButton(ns("align"), "Line up the whole map", class = "btn-sm"),
           shiny::numericInput(ns("nudge"), NULL, 0, step = 1, width = "6rem"),
           shiny::span("ms adjustment"),
           shiny::actionButton(ns("show"), "Show in Study", class = "btn-sm"),
@@ -769,15 +780,38 @@ compareUI <- function(id) {
 compareServer <- function(id, study, map, point, study_view, present) {
   shiny::moduleServer(id, function(input, output, session) {
     output$ready <- shiny::reactive({
-      !is.null(study()) && !is.null(map()$signal) && !is.null(point())
+      !is.null(study()) && !is.null(map()$recordings) && !is.null(point())
     })
     shiny::outputOptions(output, "ready", suspendWhenHidden = FALSE)
+    signal <- shiny::reactive({
+      shiny::req(map(), point())
+      point_signal(map(), point())
+    })
     match <- shiny::reactiveVal(NULL)
+    # The clocks hold for every map of the patient, so they outlive a change of
+    # map but not a change of study
+    clock <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(list(study(), if (!is.null(map())) map()$mesh@path), clock(NULL),
+                        ignoreNULL = FALSE, priority = 1)
     # a match is about one point in one study and dies with either
-    shiny::observeEvent(list(study(), map(), point()), {
-      match(NULL)
+    shiny::observeEvent(list(study(), map(), point(), clock()), {
+      match(if (!is.null(clock()) && !is.null(point())) {
+        gm_locate_by_clock(study(), map(), point(), clock())
+      })
       shiny::updateNumericInput(session, "nudge", value = 0)
     }, ignoreNULL = FALSE)
+    shiny::observeEvent(input$align, {
+      clock(shiny::withProgress(message = "Looking for points of this map", value = 0, {
+        tryCatch(
+          align_clocks(study(), map(),
+                       progress = function(share) shiny::setProgress(share)),
+          error = function(e) {
+            shiny::showNotification(conditionMessage(e), type = "error", duration = 12)
+            NULL
+          }
+        )
+      }))
+    })
 
     output$what <- shiny::renderUI({
       shiny::req(study(), map(), point())
@@ -790,14 +824,13 @@ compareServer <- function(id, study, map, point, study_view, present) {
     })
 
     search <- function(window) {
-      where <- gm_point_window(map(), point())
-      if (is.null(where)) {
+      if (is.null(signal())) {
         shiny::showNotification("This point has no recording.", type = "warning")
         return()
       }
       found <- shiny::withProgress(message = "Searching the study", value = 0, {
         tryCatch(
-          locate_recording(study(), map()$signal, where, window,
+          locate_recording(study(), signal(), study_window = window,
                            progress = function(share) shiny::setProgress(share)),
           error = function(e) {
             shiny::showNotification(conditionMessage(e), type = "error", duration = 12)
@@ -816,8 +849,8 @@ compareServer <- function(id, study, map, point, study_view, present) {
       nudge <- if (is.numeric(input$nudge) && is.finite(input$nudge)) input$nudge else 0
       tryCatch(
         compare_recordings(
-          study(), map()$signal, gm_point_window(map(), point()),
-          match()$begin + nudge / 1000 * study()@sample_rate
+          study(), signal(),
+          begin = match()$begin + nudge / 1000 * study()@sample_rate
         ),
         error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e)))
       )
@@ -825,16 +858,20 @@ compareServer <- function(id, study, map, point, study_view, present) {
 
     output$verdict <- shiny::renderUI({
       if (is.null(match())) {
-        return(shiny::p(class = "gram-note", "Not matched yet."))
+        return(shiny::p(class = "gram-note", if (is.null(clock())) {
+          "Not matched yet."
+        } else {
+          "By the two clocks, this point was not recorded during this EP study file."
+        }))
       }
       shiny::p(class = "gram-verdict",
                gm_verdict(match(), study()@sample_rate))
     })
 
     output$channel_picker <- shiny::renderUI({
-      shiny::req(study(), map())
+      shiny::req(study(), signal())
       own <- setdiff(study()@channels,
-                     study()@channels[gm_shared_leads(study(), map()$signal)$study])
+                     study()@channels[gm_shared_leads(study(), signal())$study])
       shiny::checkboxGroupInput(
         session$ns("channels"), "Study electrograms", own,
         selected = utils::head(own, 6L)
@@ -850,7 +887,7 @@ compareServer <- function(id, study, map, point, study_view, present) {
       both <- comparison()
       rate <- study()@sample_rate
       seconds <- both$sample / rate
-      shared <- gm_shared_leads(study(), map()$signal)
+      shared <- gm_shared_leads(study(), signal())
       leads <- lapply(seq_len(nrow(shared)), function(i) {
         list(label = shared$label[[i]], x = seconds,
              y = both$study[, shared$study[[i]]], y2 = both$map[, shared$map[[i]]],
@@ -883,7 +920,7 @@ compareServer <- function(id, study, map, point, study_view, present) {
     shiny::observeEvent(input$present, {
       shiny::req(comparison())
       both <- comparison()
-      shared <- gm_shared_leads(study(), map()$signal)
+      shared <- gm_shared_leads(study(), signal())
       from_map <- colnames(both$map)[setdiff(seq_len(ncol(both$map)), shared$map)]
       leads <- shared[toupper(shared$label) %in% c("II", "V1"), ]
       record <- gm_comparison_study(
@@ -903,6 +940,14 @@ compareServer <- function(id, study, map, point, study_view, present) {
 gm_verdict <- function(match, sample_rate) {
   where <- gm_clock(match$begin / sample_rate)
   r <- formatC(match$r, format = "f", digits = 3)
+  if (!is.null(match$clock)) {
+    return(paste0(
+      "The two clocks put this point at ", where, ", where its ECG agrees at r = ",
+      r, ". ", sum(match$clock$used), " of the ", match$clock$tried,
+      " recordings looked for agree on the clocks to within ",
+      max(1, ceiling(2000 * match$clock$residual)), " ms."
+    ))
+  }
   if (match$r < 0.8) {
     return(paste0(
       "No convincing match. The best place, ", where, ", agrees only at r = ", r,

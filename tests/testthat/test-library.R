@@ -60,11 +60,84 @@ test_that("a mapping recording is found where it was cut from", {
   expect_gt(found$r - found$runner_up, 0.02)
   expect_match(gm_verdict(found, 500), "Nowhere else")
 
-  both <- compare_recordings(study, map, window, found$begin)
+  both <- compare_recordings(study, map, begin = found$begin)
   expect_equal(nrow(both$study), nrow(both$map))
   expect_setequal(both$leads$lead, c("II", "V1", "aVF"))
   expect_equal(both$leads$amplitude_ratio, rep(0.8, 3), tolerance = 0.03)
   expect_true(all(abs(both$leads$offset_ms) <= 2))
+})
+
+# A map as open_map() gives it, cut from a study at `at` seconds. The mapping
+# system's clock starts with its first recording and runs `ahead` fast.
+cut_map <- function(made, dir, at, ahead = 1) {
+  ids <- paste0("r", seq_along(at))
+  labels <- c("A1-A2", "A2-A3", "II", "V1", "aVF", "CS1-CS2")
+  for (i in seq_along(at)) {
+    cut <- made$m[round(at[[i]] * made$rate) + seq_len(2.5 * made$rate), ]
+    cut <- 0.8 * gm_resample(cut[, c("II", "V1", "aVF")], made$rate, 1000)
+    own <- outer(seq_len(nrow(cut)) / 1000, 1:3, function(t, k) sin(2 * pi * k * 5 * t))
+    gm_write_record(cbind(own[, 1:2], cut, own[, 3]), labels, 1000,
+                    file.path(dir, "signals"), ids[[i]])
+  }
+  # two points for every recording, on electrodes of their own
+  point <- paste0("p", seq_len(2 * length(at)))
+  recording <- rep(ids, each = 2)
+  list(map_id = "m", recordings = list(
+    points = data.frame(
+      point_id = point, recording_id = recording,
+      path = file.path(dir, "signals", paste0(recording, ".hea")),
+      sample_rate = 1000, n_samples = NA,
+      study_time = rep((at - at[[1]]) * ahead, each = 2)
+    ),
+    traces = data.frame(point_id = point, role = "MAP BI",
+                        channel = c("A1-A2", "A2-A3")),
+    channels = data.frame(
+      recording_id = rep(ids, each = 6), channel = labels,
+      signal_kind = c("bipolar_egm", "bipolar_egm", rep("surface_ecg", 3), "reference_egm")
+    )
+  ))
+}
+
+test_that("a point sees its own electrodes in a shared recording", {
+  dir <- withr::local_tempdir()
+  map <- cut_map(rhythm_study(dir, seconds = 10), dir, at = 3)
+  one <- point_signal(map, "p1")
+  two <- point_signal(map, "p2")
+  expect_equal(two@channels, c("MAP BI", "II", "V1", "aVF", "CS1-CS2"))
+  all <- list(begin = 0, end = two@n_samples)
+  time <- seq_len(two@n_samples) / 1000
+  expect_equal(gm_read_matrix(one, all, 1)[, 1], sin(2 * pi * 5 * time), tolerance = 1e-3)
+  expect_equal(gm_read_matrix(two, all, 1)[, 1], sin(2 * pi * 10 * time), tolerance = 1e-3)
+  expect_equal(gm_read_matrix(two, all, 2), gm_read_matrix(one, all, 2))
+  expect_null(point_signal(map, "absent"))
+})
+
+test_that("the clocks of a map and a study are lined up", {
+  skip_if_not_installed("MESH")
+  dir <- withr::local_tempdir()
+  made <- rhythm_study(dir)
+  study <- open_study(made$path, cache_dir = withr::local_tempdir())
+  map <- cut_map(made, dir, at = c(8, 15, 21, 34, 40, 55))
+  # the last recording says it was made long after the study ended
+  map$recordings$points$study_time[11:12] <- 500
+  clock <- align_clocks(study, map)
+  expect_equal(clock$tried, 6)
+  expect_equal(which(clock$used), 1:5)
+  expect_equal(clock$origin, 8, tolerance = 0.002 / 8)
+  found <- gm_locate_by_clock(study, map, "p7", clock)
+  expect_equal(found$begin / 500, 34, tolerance = 0.002 / 34)
+  expect_match(gm_verdict(found, 500), "5 of the 6 recordings")
+  expect_null(gm_locate_by_clock(study, map, "p12", clock))
+
+  map$recordings$points$study_time <- NA_real_
+  expect_error(align_clocks(study, map), "does not say when")
+})
+
+test_that("maps are named with the chamber and rhythm their name leaves out", {
+  index <- data.frame(name = c("1-LV", "2-RV", "3"), chamber = c("LV", "RV", NA),
+                      rhythm = c("PVC", NA, "SR"))
+  expect_equal(gm_map_names(index), c("1-LV (PVC)", "2-RV", "3 (SR)"))
+  expect_equal(gm_map_names(index["name"]), index$name)
 })
 
 test_that("recordings with no lead in common are refused", {

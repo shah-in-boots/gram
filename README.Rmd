@@ -56,7 +56,8 @@ The app has five tabs.
 - **Study** scrolls and zooms a multichannel recording.
 - **Map** shows the surface and the electrograms behind each mapping point.
 - **Compare** finds a mapping point's moment in the EP study from the surface
-  leads the two share, and lays the signals over each other.
+  leads the two share, and lays the signals over each other. It can also line
+  up the clocks of the two systems, which places every point of the map at once.
 - **Present** builds a teaching tracing a step at a time, by clicking on it or
   by writing the script.
 

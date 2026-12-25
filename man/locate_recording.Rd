@@ -7,7 +7,7 @@
 locate_recording(
   study,
   map_signal,
-  map_window,
+  map_window = NULL,
   study_window = NULL,
   progress = NULL
 )
@@ -15,11 +15,11 @@ locate_recording(
 \arguments{
 \item{study}{A \code{StudyCache} of the EP recording.}
 
-\item{map_signal}{A \code{StudyCache} of the map's recordings, as \code{signal} in
-\code{\link[=open_map]{open_map()}}.}
+\item{map_signal}{A \code{StudyCache} of the mapping point, from
+\code{\link[=point_signal]{point_signal()}}.}
 
-\item{map_window}{Samples of the mapping point in \code{map_signal}, as a list of
-\code{begin} and \code{end}.}
+\item{map_window}{Part of \code{map_signal} to use, as a list of the samples
+\code{begin} and \code{end}. Defaults to all of it.}
 
 \item{study_window}{Part of the study to search. Defaults to all of it.}
 
@@ -42,6 +42,7 @@ A regular rhythm repeats itself, so a good match is not always \emph{the} match.
 }
 \seealso{
 Other compare:
+\code{\link[=align_clocks]{align_clocks()}},
 \code{\link[=compare_recordings]{compare_recordings()}}
 }
 \concept{compare}

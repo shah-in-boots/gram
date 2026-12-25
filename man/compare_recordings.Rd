@@ -4,16 +4,16 @@
 \alias{compare_recordings}
 \title{Compare a mapping point with the EP study}
 \usage{
-compare_recordings(study, map_signal, map_window, begin)
+compare_recordings(study, map_signal, map_window = NULL, begin)
 }
 \arguments{
 \item{study}{A \code{StudyCache} of the EP recording.}
 
-\item{map_signal}{A \code{StudyCache} of the map's recordings, as \code{signal} in
-\code{\link[=open_map]{open_map()}}.}
+\item{map_signal}{A \code{StudyCache} of the mapping point, from
+\code{\link[=point_signal]{point_signal()}}.}
 
-\item{map_window}{Samples of the mapping point in \code{map_signal}, as a list of
-\code{begin} and \code{end}.}
+\item{map_window}{Part of \code{map_signal} to use, as a list of the samples
+\code{begin} and \code{end}. Defaults to all of it.}
 
 \item{begin}{Study sample at which the mapping point starts, as \code{begin} from
 \code{\link[=locate_recording]{locate_recording()}}.}
@@ -34,6 +34,7 @@ returned are as recorded.
 }
 \seealso{
 Other compare:
+\code{\link[=align_clocks]{align_clocks()}},
 \code{\link[=locate_recording]{locate_recording()}}
 }
 \concept{compare}

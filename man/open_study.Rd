@@ -35,6 +35,7 @@ to scroll is built the first time, in the cache folder.
 Other library:
 \code{\link[=demo_studies]{demo_studies()}},
 \code{\link[=find_studies]{find_studies()}},
-\code{\link[=open_map]{open_map()}}
+\code{\link[=open_map]{open_map()}},
+\code{\link[=point_signal]{point_signal()}}
 }
 \concept{library}

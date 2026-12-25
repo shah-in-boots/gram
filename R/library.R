@@ -303,9 +303,8 @@ gm_copy_text <- function(path, to, count, pressure, bard, say, chunk) {
 #'   the first.
 #' @inheritParams open_study
 #' @return A list with `mesh` (the bundle handle), `map_id`, `shell` (see
-#'   [MESH::mesh_shell()]), `recordings` (see [MESH::mesh_recordings()], or
-#'   `NULL`), and `signal`, a `StudyCache` over the map's recordings (or
-#'   `NULL`).
+#'   [MESH::mesh_shell()]), and `recordings` (see [MESH::mesh_recordings()], or
+#'   `NULL`). [point_signal()] opens what one point was recorded on.
 #' @family library
 #' @export
 open_map <- function(path,
@@ -324,8 +323,8 @@ open_map <- function(path,
   if (!file.exists(file.path(path, "manifest.json"))) {
     stem <- gsub("[^A-Za-z0-9_-]+", "-", tools::file_path_sans_ext(basename(path)))
     bundle <- file.path(gm_cache_folder(path, cache_dir), paste0(stem, ".cmesh"))
-    if (!file.exists(file.path(bundle, "manifest.json"))) {
-      MESH::mesh_import(path, bundle, progress = progress)
+    if (!gm_bundle_is_current(bundle)) {
+      MESH::mesh_import(path, bundle, overwrite = TRUE, progress = progress)
     }
   }
   mesh <- MESH::CommonMesh(bundle, validation = "structure")
@@ -334,26 +333,61 @@ open_map <- function(path,
   if (!map_id %in% ids) {
     stop("the study has no map `", map_id, "`", call. = FALSE)
   }
-  recordings <- MESH::mesh_recordings(mesh, map_id)
   list(
     mesh = mesh,
     map_id = map_id,
     shell = MESH::mesh_shell(mesh, map_id),
-    recordings = recordings,
-    signal = if (!is.null(recordings)) {
-      study_cache(recordings$path, cache_dir = gm_cache_folder(recordings$path, cache_dir))
-    }
+    recordings = MESH::mesh_recordings(mesh, map_id)
   )
 }
 
-# The samples of one mapping point within the map's recording
-gm_point_window <- function(map, point_id) {
-  points <- map$recordings$points
-  row <- points[points$point_id == point_id, ]
-  if (nrow(row) != 1L) {
+# An import made before a study kept its recordings and clocks is made again
+gm_bundle_is_current <- function(bundle) {
+  manifest <- file.path(bundle, "manifest.json")
+  if (!file.exists(manifest)) {
+    return(FALSE)
+  }
+  version <- jsonlite::read_json(manifest)$format_version
+  utils::compareVersion(as.character(version %||% "0"), "0.2.0") >= 0
+}
+
+#' Open what one mapping point was recorded on
+#'
+#' Several points can come from one recording, each with its own electrodes.
+#' This gives the recording as one point sees it: its own mapping channels
+#' first, named by the part they played (`MAP BI`, `MAP UNI1`, `MAP UNI2`,
+#' `REF`), then the surface leads and the other reference channels. The mapping
+#' channels of other points are left out.
+#'
+#' @param map A map from [open_map()].
+#' @param point_id A `point_id` of `map$shell$points`.
+#' @return A `StudyCache` of the point's recording, or `NULL` when it has none.
+#'   It lives in the session's temporary folder.
+#' @family library
+#' @export
+point_signal <- function(map, point_id) {
+  row <- match(point_id, map$recordings$points$point_id)
+  if (length(row) != 1L || is.na(row)) {
     return(NULL)
   }
-  list(begin = row$start_sample, end = row$start_sample + row$n_samples)
+  point <- map$recordings$points[row, ]
+  dir <- gm_cache_folder(paste(point$path, map$map_id, point_id), tempdir())
+  if (file.exists(file.path(dir, "point.hea"))) {
+    return(study_cache(file.path(dir, "point.hea")))
+  }
+  record <- study_cache(point$path)
+  traces <- map$recordings$traces
+  traces <- traces[traces$point_id == point_id, ]
+  channels <- map$recordings$channels
+  channels <- channels[channels$recording_id == point$recording_id, ]
+  rest <- c(
+    channels$channel[channels$signal_kind == "surface_ecg"],
+    channels$channel[channels$signal_kind == "reference_egm"]
+  )
+  rest <- setdiff(rest, traces$channel)
+  at <- match(c(traces$channel, rest), channels$channel)
+  samples <- gm_read_matrix(record, list(begin = 0, end = record@n_samples), at)
+  gm_write_record(samples, c(traces$role, rest), record@sample_rate, dir, "point")
 }
 
 # One folder per source file. Record names repeat between patients, so the

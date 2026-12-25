@@ -72,9 +72,12 @@ demo_studies <- function(dir = file.path(tools::R_user_dir("gram", "data"), "dem
 }
 
 gm_simulate_study <- function(map, dir) {
-  signal <- map$signal
-  all <- list(begin = 0, end = signal@n_samples)
-  m <- gm_read_matrix(signal, all, seq_along(signal@channels))
+  points <- lapply(map$recordings$points$point_id, point_signal, map = map)
+  signal <- points[[1L]]
+  m <- do.call(rbind, lapply(points, function(point) {
+    gm_read_matrix(point, list(begin = 0, end = point@n_samples),
+                   seq_along(point@channels))
+  }))
   m <- 0.8 * gm_resample(m, signal@sample_rate, 977)
   # the same noise every time, without disturbing the caller's random numbers
   noise <- gm_with_seed(1, matrix(stats::rnorm(length(m), 0, 0.01), nrow(m)))

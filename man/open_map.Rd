@@ -24,9 +24,8 @@ folder itself is never written to.}
 }
 \value{
 A list with \code{mesh} (the bundle handle), \code{map_id}, \code{shell} (see
-\code{\link[MESH:mesh_shell]{MESH::mesh_shell()}}), \code{recordings} (see \code{\link[MESH:mesh_recordings]{MESH::mesh_recordings()}}, or
-\code{NULL}), and \code{signal}, a \code{StudyCache} over the map's recordings (or
-\code{NULL}).
+\code{\link[MESH:mesh_shell]{MESH::mesh_shell()}}), and \code{recordings} (see \code{\link[MESH:mesh_recordings]{MESH::mesh_recordings()}}, or
+\code{NULL}). \code{\link[=point_signal]{point_signal()}} opens what one point was recorded on.
 }
 \description{
 A \code{.cmesh} bundle is opened where it is. A vendor export is imported once
@@ -37,6 +36,7 @@ next time.
 Other library:
 \code{\link[=demo_studies]{demo_studies()}},
 \code{\link[=find_studies]{find_studies()}},
-\code{\link[=open_study]{open_study()}}
+\code{\link[=open_study]{open_study()}},
+\code{\link[=point_signal]{point_signal()}}
 }
 \concept{library}

@@ -36,6 +36,7 @@ real systems agree.
 Other library:
 \code{\link[=find_studies]{find_studies()}},
 \code{\link[=open_map]{open_map()}},
-\code{\link[=open_study]{open_study()}}
+\code{\link[=open_study]{open_study()}},
+\code{\link[=point_signal]{point_signal()}}
 }
 \concept{library}

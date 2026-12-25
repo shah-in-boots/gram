@@ -20,10 +20,10 @@ gm_search_leads <- c("I", "II", "III", "AVR", "AVL", "AVF", paste0("V", 1:6))
 #' `r`, the two places cannot be told apart from the ECG.
 #'
 #' @param study A `StudyCache` of the EP recording.
-#' @param map_signal A `StudyCache` of the map's recordings, as `signal` in
-#'   [open_map()].
-#' @param map_window Samples of the mapping point in `map_signal`, as a list of
-#'   `begin` and `end`.
+#' @param map_signal A `StudyCache` of the mapping point, from
+#'   [point_signal()].
+#' @param map_window Part of `map_signal` to use, as a list of the samples
+#'   `begin` and `end`. Defaults to all of it.
 #' @param study_window Part of the study to search. Defaults to all of it.
 #' @param progress Optional function called with the fraction done.
 #' @return A list with `begin`, the study sample matching the start of the
@@ -33,10 +33,19 @@ gm_search_leads <- c("I", "II", "III", "AVR", "AVL", "AVF", paste0("V", 1:6))
 #' @export
 locate_recording <- function(study,
                              map_signal,
-                             map_window,
+                             map_window = NULL,
                              study_window = NULL,
                              progress = NULL) {
   study_window <- study_window %||% list(begin = 0, end = study@n_samples)
+  gm_locate(study, map_signal, map_window, study_window, function(channels) {
+    gm_search_study(study, study_window, channels, progress)
+  })
+}
+
+# `search(channels)` gives the study's channels at the search rate, so that
+# looking for many points reads the study once
+gm_locate <- function(study, map_signal, map_window, study_window, search) {
+  map_window <- map_window %||% list(begin = 0, end = map_signal@n_samples)
   leads <- gm_shared_leads(study, map_signal)
   if (nrow(leads) == 0L) {
     stop("the two recordings share no surface leads, so they cannot be aligned",
@@ -53,7 +62,7 @@ locate_recording <- function(study,
   template <- template[, live, drop = FALSE]
 
   coarse_template <- gm_search_signal(template, map_signal@sample_rate)
-  coarse_study <- gm_search_study(study, study_window, leads$study, progress)
+  coarse_study <- search(leads$study)
   n <- nrow(coarse_template)
   if (nrow(coarse_study) <= n) {
     stop("the part of the study to search is shorter than the mapping point",
@@ -100,6 +109,86 @@ locate_recording <- function(study,
   )
 }
 
+#' Line up the clocks of a map and an EP study
+#'
+#' The ECG of one point can fit several beats. But a mapping system keeps one
+#' clock through a whole procedure, so all its points must sit at one time
+#' difference from the EP recording. This looks for a number of points one by
+#' one and takes the difference that most of them agree on. After that every
+#' point has its place, whether or not its own ECG could tell.
+#'
+#' @inheritParams locate_recording
+#' @param map A map from [open_map()].
+#' @param points How many recordings to look for, spread evenly over the time
+#'   of the map.
+#' @param least Matches with a correlation below this are not used.
+#' @return A list as from [MESH::mesh_fit_clock()], which turns the
+#'   `study_time` of the map into seconds from the start of the EP recording:
+#'   `origin + rate * study_time`. Also `tried`, how many were looked for.
+#' @family compare
+#' @export
+align_clocks <- function(study, map, points = 40L, least = 0.95, progress = NULL) {
+  recorded <- map$recordings$points
+  recorded <- recorded[!is.na(recorded$study_time), ]
+  recorded <- recorded[!duplicated(recorded$recording_id), ]
+  recorded <- recorded[order(recorded$study_time), ]
+  if (nrow(recorded) < 3L) {
+    stop("this map does not say when its points were recorded, or has fewer ",
+         "than three recordings", call. = FALSE)
+  }
+  pick <- unique(round(seq(1, nrow(recorded), length.out = min(points, nrow(recorded)))))
+  recorded <- recorded[pick, ]
+
+  window <- list(begin = 0, end = study@n_samples)
+  leads <- match(gm_search_leads, toupper(study@channels))
+  leads <- leads[!is.na(leads)]
+  if (length(leads) == 0L) {
+    stop("the EP study has no surface leads, so it cannot be aligned", call. = FALSE)
+  }
+  tell <- progress %||% function(share) NULL
+  coarse <- gm_search_study(study, window, leads, function(share) tell(share / 2))
+  found <- lapply(seq_len(nrow(recorded)), function(i) {
+    tell(0.5 + i / nrow(recorded) / 2)
+    tryCatch(
+      gm_locate(
+        study, point_signal(map, recorded$point_id[[i]]), NULL, window,
+        function(channels) coarse[, match(channels, leads), drop = FALSE]
+      )[c("begin", "r")],
+      # a point with flat leads cannot be looked for; the others can
+      error = function(e) list(begin = NA_real_, r = NA_real_)
+    )
+  })
+  begin <- vapply(found, `[[`, 0, "begin") / study@sample_rate
+  begin[!vapply(found, function(f) isTRUE(f$r >= least), NA)] <- NA
+  c(MESH::mesh_fit_clock(recorded$study_time, begin), list(tried = nrow(recorded)))
+}
+
+# One point at the place the clocks give it, corrected by its own ECG within a
+# tenth of a second. NULL when that is outside the EP recording.
+gm_locate_by_clock <- function(study, map, point_id, clock) {
+  row <- match(point_id, map$recordings$points$point_id)
+  time <- map$recordings$points$study_time[row]
+  signal <- point_signal(map, point_id)
+  if (is.null(signal) || is.na(time)) {
+    return(NULL)
+  }
+  rate <- study@sample_rate
+  begin <- (clock$origin + clock$rate * time) * rate
+  end <- begin + signal@n_samples / signal@sample_rate * rate
+  slack <- 0.1 * rate
+  if (begin < 0 || end > study@n_samples) {
+    return(NULL)
+  }
+  window <- list(
+    begin = max(0, floor(begin - slack)),
+    end = min(study@n_samples, ceiling(end + slack))
+  )
+  found <- locate_recording(study, signal, study_window = window)
+  found$runner_up <- NA_real_
+  found$clock <- clock
+  found
+}
+
 #' Compare a mapping point with the EP study
 #'
 #' Puts both recordings on the study's time axis and measures how well each
@@ -118,7 +207,8 @@ locate_recording <- function(study,
 #'   `amplitude_ratio` far from 1 points to a gain or unit error.
 #' @family compare
 #' @export
-compare_recordings <- function(study, map_signal, map_window, begin) {
+compare_recordings <- function(study, map_signal, map_window = NULL, begin) {
+  map_window <- map_window %||% list(begin = 0, end = map_signal@n_samples)
   rate <- study@sample_rate
   map <- gm_resample(
     gm_read_matrix(map_signal, map_window, seq_along(map_signal@channels)),

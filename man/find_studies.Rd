@@ -30,6 +30,7 @@ searched further.
 Other library:
 \code{\link[=demo_studies]{demo_studies()}},
 \code{\link[=open_map]{open_map()}},
-\code{\link[=open_study]{open_study()}}
+\code{\link[=open_study]{open_study()}},
+\code{\link[=point_signal]{point_signal()}}
 }
 \concept{library}
