@@ -36,7 +36,8 @@ Suggests:
     quarto,
     rmarkdown,
     shiny,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 Remotes:
     shah-in-boots/EGM,
     shah-in-boots/MESH@claude/project-thread-ypw64b
