@@ -22,6 +22,7 @@ Canonicalise a viewer selection to a sample range
 }
 \seealso{
 Other controller:
+\code{\link[=gram_app]{gram_app()}},
 \code{\link{gram_channels}},
 \code{\link[=gram_harness]{gram_harness()}}
 }

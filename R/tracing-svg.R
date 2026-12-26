@@ -22,15 +22,14 @@ tracing_spec <- function(x) {
   height <- svgLane * length(x@channels)
   geom <- tr_geometry(x)
 
-  parts <- c(
-    tr_svg_defs(),
-    tr_svg_lanes(x, geom),
-    tr_svg_traces(x, geom)
-  )
+  # bands lie under the traces, every other mark over them
+  under <- character()
+  parts <- character()
 
   ops <- list()
   arrows <- 0L
   marks <- 0L
+  others <- 0L
 
   for (op in x@ops) {
     if (op$type == "reveal") {
@@ -60,13 +59,66 @@ tracing_spec <- function(x) {
         label = if (is.null(op$label)) NULL else paste0("#", id, "-label"),
         duration = op$duration
       )))
+    } else if (op$type == "label") {
+      others <- others + 1L
+      id <- paste0("gram-label-", others)
+      parts <- c(parts, tr_svg_label(x, geom, op, id))
+      ops <- c(ops, list(list(
+        type = "label", targets = paste0("#", id), duration = op$duration
+      )))
+    } else if (op$type == "caliper") {
+      others <- others + 1L
+      id <- paste0("gram-caliper-", others)
+      parts <- c(parts, tr_svg_caliper(x, geom, op, id))
+      ops <- c(ops, list(list(
+        type = "caliper", targets = paste0("#", id),
+        label = paste0("#", id, "-label"), duration = op$duration
+      )))
+    } else if (op$type == "highlight") {
+      others <- others + 1L
+      id <- paste0("gram-band-", others)
+      under <- c(under, tr_svg_band(x, geom, op, id))
+      ops <- c(ops, list(list(
+        type = "highlight", targets = paste0("#", id), duration = op$duration
+      )))
+    } else if (op$type == "focus") {
+      ops <- c(ops, list(list(
+        type = "focus",
+        lanes = I(match(op$channels, x@channels) - 1L),
+        duration = op$duration
+      )))
+    } else if (op$type == "zoom") {
+      ops <- c(ops, list(list(
+        type = "zoom", box = I(tr_camera_box(x, geom, op, height)),
+        duration = op$duration
+      )))
+    } else if (op$type == "caption") {
+      ops <- c(ops, list(list(
+        type = "caption", text = op$text, duration = op$duration
+      )))
+    } else if (op$type %in% c("clear", "pause")) {
+      ops <- c(ops, list(op))
     }
   }
+
+  parts <- c(
+    tr_svg_defs(),
+    under,
+    tr_svg_lanes(x, geom),
+    tr_svg_traces(x, geom),
+    tr_svg_scale_bar(x, height),
+    parts
+  )
 
   list(
     version = tracingSpecVersion,
     width = svgWidth,
     height = height,
+    # what the browser needs to turn a click back into a sample on a channel
+    begin = min(x@samples),
+    end = max(x@samples),
+    lane = svgLane,
+    channels = I(x@channels),
     svg = paste0(
       '<svg xmlns="http://www.w3.org/2000/svg" class="gram-tracing" ',
       'viewBox="0 0 ', svgWidth, ' ', height, '" ',
@@ -143,10 +195,10 @@ tr_svg_lanes <- function(x, geom) {
   lanes <- vapply(x@channels, function(channel) {
     y <- tr_geom_baseline(x, channel)
     paste0(
-      '<line class="gram-baseline" x1="0" y1="', gm_format_number(y),
+      '<g class="gram-lane"><line class="gram-baseline" x1="0" y1="', gm_format_number(y),
       '" x2="', svgWidth, '" y2="', gm_format_number(y), '"/>',
       '<text class="gram-channel" x="8" y="', gm_format_number(y - svgLane * 0.32), '">',
-      gm_escape_xml(channel), "</text>"
+      gm_escape_xml(channel), "</text></g>"
     )
   }, character(1))
 
@@ -158,7 +210,8 @@ tr_svg_traces <- function(x, geom) {
     xs <- tr_geom_x(geom, x@samples)
     ys <- tr_geom_y(x, geom, channel, x@values[[channel]])
     paste0(
-      '<path class="gram-trace" data-channel="', gm_escape_xml(channel), '" d="',
+      '<path class="gram-trace" data-channel="', gm_escape_xml(channel),
+      '" stroke="', gm_channel_color(channel), '" d="',
       gm_format_path(xs, ys), '"/>'
     )
   }, character(1))
@@ -211,6 +264,97 @@ tr_svg_emphasis <- function(x, geom, op, id) {
   markup
 }
 
+tr_svg_label <- function(x, geom, op, id) {
+  pt <- tr_point_at(x, geom, op$target)
+  # above the deflection, but never out of the top of the picture
+  y <- max(pt[[2L]] - 12, 18)
+  paste0(
+    '<g class="gram-tag" id="', id, '">',
+    '<circle cx="', gm_format_number(pt[[1L]]), '" cy="',
+    gm_format_number(pt[[2L]]), '" r="3"/>',
+    '<text x="', gm_format_number(pt[[1L]]), '" y="', gm_format_number(y), '">',
+    gm_escape_xml(op$label), "</text></g>"
+  )
+}
+
+# One path: down the first leg, across the bar, up the second, so it draws on
+# in the order a hand would
+tr_svg_caliper <- function(x, geom, op, id) {
+  from <- tr_point_at(x, geom, op$from)
+  to <- tr_point_at(x, geom, op$to)
+  bar <- if (identical(op$from$channel, op$to$channel)) {
+    tr_geom_baseline(x, op$from$channel) + svgLane * 0.42
+  } else {
+    (tr_geom_baseline(x, op$from$channel) + tr_geom_baseline(x, op$to$channel)) / 2
+  }
+  middle <- (from[[1L]] + to[[1L]]) / 2
+  n <- gm_format_number
+  paste0(
+    '<path class="gram-caliper" id="', id, '" d="M ',
+    n(from[[1L]]), " ", n(from[[2L]]), " L ", n(from[[1L]]), " ", n(bar),
+    " L ", n(to[[1L]]), " ", n(bar), " L ", n(to[[1L]]), " ", n(to[[2L]]), '"/>',
+    '<text class="gram-label gram-measure" id="', id, '-label" x="', n(middle),
+    '" y="', n(bar - 5), '">', gm_escape_xml(op$label), "</text>"
+  )
+}
+
+tr_svg_band <- function(x, geom, op, id) {
+  left <- tr_geom_x(geom, op$from)
+  width <- tr_geom_x(geom, op$to) - left
+  tops <- vapply(op$channels, function(channel) {
+    tr_geom_baseline(x, channel) - svgLane / 2
+  }, double(1))
+  # one rectangle per lane, so channels that are not neighbours can share one
+  boxes <- paste0(
+    '<rect x="', gm_format_number(left), '" y="', gm_format_number(tops),
+    '" width="', gm_format_number(width), '" height="', svgLane, '"/>',
+    collapse = ""
+  )
+  label <- if (is.null(op$label)) "" else {
+    paste0(
+      '<text x="', gm_format_number(left + width / 2), '" y="',
+      gm_format_number(min(tops) + 16), '">', gm_escape_xml(op$label), "</text>"
+    )
+  }
+  paste0('<g class="gram-band" id="', id, '">', boxes, label, "</g>")
+}
+
+# The time scale: the longest round duration that fits in a fifth of the window
+tr_svg_scale_bar <- function(x, height) {
+  seconds <- diff(range(x@samples)) / x@sample_rate
+  if (seconds <= 0) {
+    return(character())
+  }
+  steps <- c(1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000)
+  fits <- steps[steps <= seconds * 1000 / 5]
+  ms <- if (length(fits)) max(fits) else steps[[1L]]
+  length <- ms / 1000 / seconds * svgWidth
+  right <- svgWidth - 12
+  y <- height - 8
+  n <- gm_format_number
+  paste0(
+    '<g class="gram-scale"><path d="M ', n(right - length), " ", n(y - 5),
+    " V ", n(y), " H ", n(right), " V ", n(y - 5), '"/>',
+    '<text x="', n(right - length / 2), '" y="', n(y - 7), '">', ms,
+    " ms</text></g>"
+  )
+}
+
+# The smallest box holding the span and the lanes that has the proportions of
+# the whole picture, kept inside it
+tr_camera_box <- function(x, geom, op, height) {
+  edges <- tr_geom_x(geom, c(op$from, op$to))
+  lanes <- vapply(op$channels, tr_geom_baseline, double(1), x = x)
+  top <- min(lanes) - svgLane / 2
+  bottom <- max(lanes) + svgLane / 2
+  share <- min(1, max(diff(edges) / svgWidth, (bottom - top) / height))
+  w <- svgWidth * share
+  h <- height * share
+  left <- min(max(mean(edges) - w / 2, 0), svgWidth - w)
+  upper <- min(max((top + bottom) / 2 - h / 2, 0), height - h)
+  unname(round(c(left, upper, w, h), 2))
+}
+
 
 # helpers ---------------------------------------------------------------
 
@@ -240,8 +384,10 @@ gm_escape_xml <- function(text) {
 #' timeline to the browser.
 #'
 #' @param x A `Tracing`.
-#' @param autoplay Whether the timeline runs on load.
-#' @param controls Whether play, pause, and restart buttons are shown.
+#' @param autoplay Whether the first step runs on load.
+#' @param controls Whether the step and playback buttons are shown.
+#' @param start Show the tracing from its `"beginning"`, or its finished state,
+#'   `"end"`. Editing a script is easier against the finished state.
 #' @param width,height Optional widget dimensions.
 #' @param elementId Optional HTML element id.
 #' @return An `htmlwidget`.
@@ -251,17 +397,20 @@ gm_escape_xml <- function(text) {
 gram_tracing <- function(x,
                         autoplay = TRUE,
                         controls = TRUE,
+                        start = c("beginning", "end"),
                         width = NULL,
                         height = NULL,
                         elementId = NULL) {
   spec <- tracing_spec(x)
+  start <- match.arg(start)
 
   htmlwidgets::createWidget(
     name = "gram_tracing",
     list(
       spec = spec,
       autoplay = isTRUE(autoplay),
-      controls = isTRUE(controls)
+      controls = isTRUE(controls),
+      start = start
     ),
     width = width,
     height = height,

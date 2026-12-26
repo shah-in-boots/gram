@@ -23,7 +23,15 @@ Draw an arrow between two points
 }
 \seealso{
 Other tracing verbs:
+\code{\link[=add_caliper]{add_caliper()}},
+\code{\link[=add_label]{add_label()}},
+\code{\link[=caption]{caption()}},
+\code{\link[=clear_marks]{clear_marks()}},
 \code{\link[=emphasize]{emphasize()}},
-\code{\link[=reveal]{reveal()}}
+\code{\link[=focus]{focus()}},
+\code{\link[=highlight]{highlight()}},
+\code{\link[=pause]{pause()}},
+\code{\link[=reveal]{reveal()}},
+\code{\link[=zoom]{zoom()}}
 }
 \concept{tracing verbs}

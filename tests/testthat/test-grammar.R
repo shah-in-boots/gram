@@ -19,7 +19,9 @@ test_that("the verb environment is sealed", {
   expect_identical(parent.env(env), emptyenv())
   expect_setequal(
     ls(env),
-    c("tracing", "at", "reveal", "add_arrow", "emphasize", "c", ":")
+    c("tracing", "at", "reveal", "add_arrow", "emphasize", "add_label",
+      "add_caliper", "highlight", "focus", "zoom", "caption", "clear_marks",
+      "pause", "c", ":")
   )
 })
 
@@ -30,7 +32,8 @@ test_that("calls outside the grammar are refused before evaluation", {
 
   expect_error(eval_tracing('system("echo no")', cache), "not part of the")
   expect_error(eval_tracing('library(utils)', cache), "not part of the")
-  expect_error(eval_tracing(sprintf('file.remove("%s")', sentinel), cache),
+  # deparse() escapes the backslashes of a Windows path
+  expect_error(eval_tracing(sprintf("file.remove(%s)", deparse(sentinel)), cache),
                "not part of the")
   expect_error(eval_tracing('base::print(1)', cache), "no packages to reach")
   expect_error(eval_tracing('x <- 1', cache), "not part of the")

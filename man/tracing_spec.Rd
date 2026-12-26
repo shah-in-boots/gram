@@ -19,6 +19,7 @@ Compile a tracing to SVG and a timeline spec
 Other tracing:
 \code{\link[=at]{at()}},
 \code{\link[=gram_tracing]{gram_tracing()}},
+\code{\link[=save_tracing]{save_tracing()}},
 \code{\link[=tracing]{tracing()}}
 }
 \concept{tracing}

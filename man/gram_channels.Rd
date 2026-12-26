@@ -42,6 +42,7 @@ are selected. The server half returns a reactive and touches no plot.
 }
 \seealso{
 Other controller:
+\code{\link[=gram_app]{gram_app()}},
 \code{\link[=gram_harness]{gram_harness()}},
 \code{\link[=normalize_selection]{normalize_selection()}}
 }

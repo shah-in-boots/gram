@@ -11,6 +11,7 @@ gram_plot(
   backend = c("uplot", "plotly"),
   scale = list(kind = "index", rate = 1),
   panel_height = 120,
+  markers = NULL,
   width = NULL,
   height = NULL,
   elementId = NULL
@@ -38,6 +39,10 @@ numbers, \code{"elapsed"} for elapsed seconds, or \code{"timestamp"} for Unix
 timestamps.}
 
 \item{panel_height}{Height of each channel panel in CSS pixels.}
+
+\item{markers}{Optional data frame of vertical lines to draw across every
+panel: \code{x} in the units of the panels, and optional \code{label} and \code{color}.
+Drawn by the uPlot backend only.}
 
 \item{width, height}{Optional widget dimensions.}
 

@@ -43,7 +43,8 @@ gm_set_data <- function(proxy,
                         window,
                         backend = c("uplot", "plotly"),
                         scale = list(kind = "index", rate = 1),
-                        panel_height = 120) {
+                        panel_height = 120,
+                        markers = NULL) {
   panels <- gm_validate_panels(panels)
   window <- gm_validate_range(window, "window")
   chosen <- gm_get_backend(match.arg(backend))
@@ -51,7 +52,10 @@ gm_set_data <- function(proxy,
     proxy,
     "gram:set_data",
     list(
-      spec = chosen$spec(panels, window, scale, panel_height),
+      spec = gm_add_markers(
+        chosen$spec(panels, window, scale, panel_height),
+        markers
+      ),
       labels = I(vapply(panels, function(panel) panel$label %||% "", character(1))),
       window = window
     )

@@ -28,8 +28,15 @@
     return (box && box.clientWidth) || state.el.clientWidth || 800;
   }
 
-  function getPanelHeight(state) {
-    return state.cfg.spec.panel_height || 120;
+  // uPlot takes an axis and its label out of the panel's own height, so the
+  // panel that carries the time axis is that much taller and every trace gets
+  // the same room
+  var X_AXIS_HEIGHT = 64;
+
+  function getPanelHeight(state, position) {
+    var height = state.cfg.spec.panel_height || 120;
+    var last = position === state.cfg.spec.panels.length - 1;
+    return last ? height + X_AXIS_HEIGHT : height;
   }
 
   // The controller picks an overview tier from the plot width and sets a
@@ -41,9 +48,8 @@
   // width again and says nothing.
   function resizePanels(state) {
     var width = getPanelWidth(state);
-    var height = getPanelHeight(state);
-    state.plots.forEach(function (plot) {
-      plot.setSize({ width: width, height: height });
+    state.plots.forEach(function (plot, position) {
+      plot.setSize({ width: width, height: getPanelHeight(state, position) });
     });
 
     // uPlot lays out in a microtask, so the overlay is measured after it.
@@ -144,22 +150,64 @@
     state.wheelHandlers.push({ element: overlay, handler: onWheel });
   }
 
-  function buildOpts(state, panel, showXAxis) {
+  // vertical lines at given times; the label is written once, in the top panel
+  function drawMarkers(plot, markers, showLabels) {
+    var ctx = plot.ctx;
+    var box = plot.bbox;
+    var ratio = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(box.left, box.top, box.width, box.height);
+    ctx.clip();
+    ctx.lineWidth = 1.5 * ratio;
+    ctx.font = 11 * ratio + "px ui-sans-serif, system-ui, sans-serif";
+    ctx.textBaseline = "top";
+    var labelEnd = -Infinity;
+    markers.forEach(function (marker) {
+      var x = plot.valToPos(marker.x, "x", true);
+      if (x < box.left || x > box.left + box.width) return;
+      ctx.strokeStyle = marker.color;
+      ctx.setLineDash([4 * ratio, 3 * ratio]);
+      ctx.beginPath();
+      ctx.moveTo(x, box.top);
+      ctx.lineTo(x, box.top + box.height);
+      ctx.stroke();
+      if (showLabels && marker.label) {
+        ctx.fillStyle = marker.color;
+        // a label that would run into the one before it drops a line
+        var left = x + 3 * ratio;
+        var drop = left < labelEnd ? 12 * ratio : 0;
+        ctx.fillText(marker.label, left, box.top + ratio + drop);
+        labelEnd = drop ? -Infinity : left + ctx.measureText(marker.label).width;
+      }
+    });
+    ctx.restore();
+  }
+
+  function buildOpts(state, panel, position) {
     var spec = state.cfg.spec;
+    var showXAxis = position === spec.panels.length - 1;
     return {
       width: getPanelWidth(state),
-      height: getPanelHeight(state),
+      height: getPanelHeight(state, position),
+      // uPlot otherwise pads only the panel that carries the time axis, which
+      // would put its samples out of line with every panel above it
+      padding: [null, 16, null, 0],
       legend: { show: false },
       series: [
         {},
         { stroke: panel.stroke, points: { show: false } }
-      ],
+      ].concat(panel.y2
+        ? [{ stroke: panel.stroke2, points: { show: false } }]
+        : []),
       scales: {
         x: { time: !!spec.x_is_time }
       },
       axes: [
         {
           show: showXAxis,
+          size: 40,
+          labelSize: 24,
           label: showXAxis ? spec.x_axis_label : null
         },
         {
@@ -177,13 +225,18 @@
       hooks: {
         setScale: [function (plot, scaleKey) {
           syncScaleFrom(state, plot, scaleKey);
+        }],
+        draw: [function (plot) {
+          drawMarkers(plot, spec.markers || [], position === 0);
         }]
       }
     };
   }
 
-  function createPanel(state, holder, panel, showXAxis) {
-    var plot = new uPlot(buildOpts(state, panel, showXAxis), [panel.x, panel.y], holder);
+  function createPanel(state, holder, panel, position) {
+    var data = [panel.x, panel.y];
+    if (panel.y2) data.push(panel.y2);
+    var plot = new uPlot(buildOpts(state, panel, position), data, holder);
     state.plots.push(plot);
     addHorizontalPan(state, holder, plot);
   }
@@ -216,7 +269,7 @@
     var panels = state.cfg.spec.panels;
     state.holders = GRAM.buildRows(state.panels, state.cfg.labels);
     panels.forEach(function (panel, position) {
-      createPanel(state, state.holders[position], panel, position === panels.length - 1);
+      createPanel(state, state.holders[position], panel, position);
     });
     state.ready = true;
     // adding panels can introduce a vertical scrollbar; re-measure once the

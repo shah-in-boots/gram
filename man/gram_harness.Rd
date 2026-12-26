@@ -59,6 +59,7 @@ channels -- is one push of a fresh spec into the live widget.
 }
 \seealso{
 Other controller:
+\code{\link[=gram_app]{gram_app()}},
 \code{\link{gram_channels}},
 \code{\link[=normalize_selection]{normalize_selection()}}
 }

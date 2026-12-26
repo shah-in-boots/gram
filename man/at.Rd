@@ -20,6 +20,7 @@ A \code{gram_at} reference.
 \seealso{
 Other tracing:
 \code{\link[=gram_tracing]{gram_tracing()}},
+\code{\link[=save_tracing]{save_tracing()}},
 \code{\link[=tracing]{tracing()}},
 \code{\link[=tracing_spec]{tracing_spec()}}
 }

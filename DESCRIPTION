@@ -16,7 +16,8 @@ License: MIT + file LICENSE
 Depends:
     R (>= 4.1.0)
 Imports:
-    EGM,
+    EGM (>= 0.3.0),
+    grDevices,
     htmltools,
     htmlwidgets,
     jsonlite,
@@ -26,20 +27,24 @@ Imports:
     tools,
     utils
 Suggests:
+    bslib,
     ggplot2,
     knitr,
+    MESH,
     piggyback,
     plotly,
     quarto,
     rmarkdown,
     shiny,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 Remotes:
-    shah-in-boots/EGM
+    shah-in-boots/EGM,
+    shah-in-boots/MESH@claude/project-thread-ypw64b
 Config/testthat/edition: 3
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 8.0.0
 URL: https://shah-in-boots.github.io/gram/
 VignetteBuilder: knitr, quarto
 Config/Needs/website: quarto
+Config/roxygen2/version: 8.1.0

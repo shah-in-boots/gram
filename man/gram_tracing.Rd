@@ -8,6 +8,7 @@ gram_tracing(
   x,
   autoplay = TRUE,
   controls = TRUE,
+  start = c("beginning", "end"),
   width = NULL,
   height = NULL,
   elementId = NULL
@@ -16,9 +17,12 @@ gram_tracing(
 \arguments{
 \item{x}{A \code{Tracing}.}
 
-\item{autoplay}{Whether the timeline runs on load.}
+\item{autoplay}{Whether the first step runs on load.}
 
-\item{controls}{Whether play, pause, and restart buttons are shown.}
+\item{controls}{Whether the step and playback buttons are shown.}
+
+\item{start}{Show the tracing from its \code{"beginning"}, or its finished state,
+\code{"end"}. Editing a script is easier against the finished state.}
 
 \item{width, height}{Optional widget dimensions.}
 
@@ -34,6 +38,7 @@ timeline to the browser.
 \seealso{
 Other tracing:
 \code{\link[=at]{at()}},
+\code{\link[=save_tracing]{save_tracing()}},
 \code{\link[=tracing]{tracing()}},
 \code{\link[=tracing_spec]{tracing_spec()}}
 }

@@ -32,6 +32,7 @@ gm_read_panels <- function(cache,
 
   rate <- cache@sample_rate
   labels <- cache@channels[gm_match_channels(channels, cache@channels)]
+  colors <- gm_channel_color(labels)
 
   # Index both branches positionally, never by label. EGM::read_signal() names
   # signal columns from the header, so a record carrying two channels with the
@@ -40,12 +41,16 @@ gm_read_panels <- function(cache,
   panels <- if (identical(view$resolution, "raw")) {
     seconds <- view$data$sample / rate
     lapply(seq_along(labels), function(i) {
-      list(label = labels[[i]], x = seconds, y = view$data[[i + 1L]])
+      list(
+        label = labels[[i]], color = colors[[i]],
+        x = seconds, y = view$data[[i + 1L]]
+      )
     })
   } else {
     lapply(seq_along(labels), function(i) {
       list(
         label = labels[[i]],
+        color = colors[[i]],
         x = view$data[[i]]$sample / rate,
         y = view$data[[i]]$value
       )
