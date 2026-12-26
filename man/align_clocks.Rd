@@ -11,8 +11,9 @@ align_clocks(study, map, points = 40L, least = 0.95, progress = NULL)
 
 \item{map}{A map from \code{\link[=open_map]{open_map()}}.}
 
-\item{points}{How many recordings to look for, spread evenly over the time
-of the map.}
+\item{points}{How many recordings to look for in each map, spread evenly over
+its time. If the map was not made during the EP recording, the patient's
+other maps are tried, since they share its clock.}
 
 \item{least}{Matches with a correlation below this are not used.}
 

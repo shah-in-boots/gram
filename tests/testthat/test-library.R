@@ -129,6 +129,18 @@ test_that("the clocks of a map and a study are lined up", {
   expect_match(gm_verdict(found, 500), "5 of the 6 recordings")
   expect_null(gm_locate_by_clock(study, map, "p12", clock))
 
+  # a map made at another time is placed by the patient's other maps
+  apart <- cut_map(rhythm_study(file.path(dir, "b"), seconds = 20),
+                   file.path(dir, "b"), at = 5)
+  apart$recordings$points$study_time <- 900
+  apart$recordings$points$recording_id <- "elsewhere"
+  apart$recordings$channels$recording_id <- "elsewhere"
+  expect_error(align_clocks(study, apart), "another EP file")
+  local_mocked_bindings(gm_other_maps = function(map) list(other))
+  other <- cut_map(made, dir, at = c(8, 15, 21, 34))
+  expect_equal(align_clocks(study, apart)$origin, 8, tolerance = 0.002 / 8)
+
+  other$recordings$points$study_time <- NA_real_
   map$recordings$points$study_time <- NA_real_
   expect_error(align_clocks(study, map), "does not say when")
 })

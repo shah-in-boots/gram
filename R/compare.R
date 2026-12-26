@@ -119,8 +119,9 @@ gm_locate <- function(study, map_signal, map_window, study_window, search) {
 #'
 #' @inheritParams locate_recording
 #' @param map A map from [open_map()].
-#' @param points How many recordings to look for, spread evenly over the time
-#'   of the map.
+#' @param points How many recordings to look for in each map, spread evenly over
+#'   its time. If the map was not made during the EP recording, the patient's
+#'   other maps are tried, since they share its clock.
 #' @param least Matches with a correlation below this are not used.
 #' @return A list as from [MESH::mesh_fit_clock()], which turns the
 #'   `study_time` of the map into seconds from the start of the EP recording:
@@ -128,39 +129,70 @@ gm_locate <- function(study, map_signal, map_window, study_window, search) {
 #' @family compare
 #' @export
 align_clocks <- function(study, map, points = 40L, least = 0.95, progress = NULL) {
-  recorded <- map$recordings$points
-  recorded <- recorded[!is.na(recorded$study_time), ]
-  recorded <- recorded[!duplicated(recorded$recording_id), ]
-  recorded <- recorded[order(recorded$study_time), ]
-  if (nrow(recorded) < 3L) {
-    stop("this map does not say when its points were recorded, or has fewer ",
-         "than three recordings", call. = FALSE)
-  }
-  pick <- unique(round(seq(1, nrow(recorded), length.out = min(points, nrow(recorded)))))
-  recorded <- recorded[pick, ]
-
   window <- list(begin = 0, end = study@n_samples)
   leads <- match(gm_search_leads, toupper(study@channels))
   leads <- leads[!is.na(leads)]
   if (length(leads) == 0L) {
     stop("the EP study has no surface leads, so it cannot be aligned", call. = FALSE)
   }
+  maps <- c(list(map), gm_other_maps(map))
+  timed <- vapply(maps, function(m) any(!is.na(m$recordings$points$study_time)), NA)
+  if (!any(timed)) {
+    stop("this map does not say when its points were recorded", call. = FALSE)
+  }
+  maps <- maps[timed]
+
   tell <- progress %||% function(share) NULL
   coarse <- gm_search_study(study, window, leads, function(share) tell(share / 2))
-  found <- lapply(seq_len(nrow(recorded)), function(i) {
-    tell(0.5 + i / nrow(recorded) / 2)
-    tryCatch(
-      gm_locate(
-        study, point_signal(map, recorded$point_id[[i]]), NULL, window,
-        function(channels) coarse[, match(channels, leads), drop = FALSE]
-      )[c("begin", "r")],
-      # a point with flat leads cannot be looked for; the others can
-      error = function(e) list(begin = NA_real_, r = NA_real_)
-    )
+  time <- begin <- numeric()
+  seen <- character()
+  for (k in seq_along(maps)) {
+    recorded <- maps[[k]]$recordings$points
+    recorded <- recorded[!is.na(recorded$study_time), ]
+    recorded <- recorded[!duplicated(recorded$recording_id), ]
+    recorded <- recorded[!recorded$recording_id %in% seen, ]
+    recorded <- recorded[order(recorded$study_time), ]
+    if (nrow(recorded) == 0L) next
+    recorded <- recorded[unique(round(
+      seq(1, nrow(recorded), length.out = min(points, nrow(recorded)))
+    )), ]
+    found <- vapply(seq_len(nrow(recorded)), function(i) {
+      tell(0.5 + (k - 1 + i / nrow(recorded)) / length(maps) / 2)
+      match <- tryCatch(
+        gm_locate(
+          study, point_signal(maps[[k]], recorded$point_id[[i]]), NULL, window,
+          function(channels) coarse[, match(channels, leads), drop = FALSE]
+        ),
+        # a point with flat leads cannot be looked for; the others can
+        error = function(e) NULL
+      )
+      if (isTRUE(match$r >= least)) match$begin / study@sample_rate else NA_real_
+    }, 0)
+    seen <- c(seen, recorded$recording_id)
+    time <- c(time, recorded$study_time)
+    begin <- c(begin, found)
+    # nothing has agreed yet when this fails, so go on with the next map
+    fit <- tryCatch(MESH::mesh_fit_clock(time, begin), error = function(e) NULL)
+    if (!is.null(fit)) {
+      return(c(fit, list(tried = length(time))))
+    }
+  }
+  stop("the maps of this patient could not be placed in this EP recording: ",
+       "too few of the ", length(time), " points looked for agree on one time. ",
+       "They were probably recorded at another time, so try another EP file.",
+       call. = FALSE)
+}
+
+# The patient's other maps on the same clock, as far as their recordings go
+gm_other_maps <- function(map) {
+  if (is.null(map$mesh)) {
+    return(list())
+  }
+  index <- map$mesh@map_index
+  ids <- setdiff(index$map_id[index$has_signals %in% TRUE], map$map_id)
+  lapply(ids, function(id) {
+    list(map_id = id, recordings = MESH::mesh_recordings(map$mesh, id))
   })
-  begin <- vapply(found, `[[`, 0, "begin") / study@sample_rate
-  begin[!vapply(found, function(f) isTRUE(f$r >= least), NA)] <- NA
-  c(MESH::mesh_fit_clock(recorded$study_time, begin), list(tried = nrow(recorded)))
 }
 
 # One point at the place the clocks give it, corrected by its own ECG within a
