@@ -486,7 +486,30 @@ mapUI <- function(id) {
             shiny::numericInput(ns("high"), NULL, 1.5, step = 0.1, width = "6rem"),
             shiny::checkboxInput(ns("lesions"), "Ablation", TRUE, width = "6rem")
           ),
-          plotly::plotlyOutput(ns("surface"), height = "560px")
+          shiny::div(
+            class = "gram-bar",
+            shiny::sliderInput(ns("inside"), "Furthest inside (mm)", 0, 10, 10,
+                               step = 0.5, width = "12rem"),
+            shiny::sliderInput(ns("outside"), "Furthest outside (mm)", 0, 10, 10,
+                               step = 0.5, width = "12rem"),
+            shiny::conditionalPanel(
+              "!output.vendor_chose || !input.vendor_spacing", ns = ns,
+              shiny::sliderInput(ns("spacing"), "Duplicates within (mm)", 0, 5, 0,
+                                 step = 0.25, width = "12rem")
+            ),
+            shiny::div(
+              shiny::checkboxInput(ns("linked"), "Move inside and outside together", FALSE),
+              shiny::conditionalPanel(
+                "output.vendor_chose", ns = ns,
+                shiny::checkboxInput(ns("vendor_spacing"),
+                                     "Keep the vendor's choice of duplicates", TRUE)
+              ),
+              shiny::checkboxInput(ns("rejected"), "Show rejected points", FALSE)
+            ),
+            shiny::actionButton(ns("vendor_map"), "Vendor's map", class = "btn-sm")
+          ),
+          shiny::uiOutput(ns("used")),
+          plotly::plotlyOutput(ns("surface"), height = "520px")
         ),
         bslib::card(
           full_screen = TRUE,
@@ -528,9 +551,27 @@ gm_update_surface <- function(session, map, traces, from, to) {
   if (!identical(from$lesions, to$lesions)) {
     restyle("lesions", visible = to$lesions)
   }
-  recolour <- !identical(from[c("field", "limits")], to[c("field", "limits")])
+  if (!identical(from$accepted, to$accepted)) {
+    dots <- gm_map_dots(map$shell)
+    place <- function(trace, which, visible) {
+      dots <- dots[which, ]
+      if (!nrow(dots)) {
+        restyle(trace, visible = FALSE)
+        return()
+      }
+      restyle(trace, visible = visible, x = list(I(dots$x)), y = list(I(dots$y)),
+              z = list(I(dots$z)), text = list(I(dots$described)),
+              customdata = list(I(dots$point_id)))
+    }
+    place("points", to$accepted, TRUE)
+    place("rejected", !to$accepted, to$rejected)
+  } else if (!identical(from$rejected, to$rejected)) {
+    restyle("rejected", visible = to$rejected && !all(to$accepted))
+  }
+  colors <- c("field", "limits", "values")
+  recolour <- !identical(from[colors], to[colors])
   if (recolour && length(to$field) == 1L && !is.na(to$field)) {
-    values <- map$shell$fields[[to$field]]
+    values <- to$values %||% map$shell$fields[[to$field]]
     limits <- to$limits %||% gm_map_limits(to$field, values)
     restyle("surface", vertexcolor = list(gm_map_ramp(values, limits)))
     restyle("scale", marker.cmin = limits[[1L]], marker.cmax = limits[[2L]],
@@ -602,18 +643,77 @@ mapServer <- function(id, map, choose_map, present, go) {
       if (length(id) == 1L && id %in% map()$shell$points$point_id) point(id)
     })
 
+    # Which points count. The sliders are moved by a new map too, so the
+    # setting is held here and not read from them.
+    setting <- shiny::reactiveVal(NULL)
+    reset_sliders <- function() {
+      start <- gm_choice_start(map()$shell)
+      setting(start)
+      for (side in c("inside", "outside")) {
+        shiny::updateSliderInput(session, side, value = start[[side]],
+                                 max = start$most[[side]])
+      }
+      shiny::updateSliderInput(session, "spacing", value = start$spacing %||% 1)
+      shiny::updateCheckboxInput(session, "vendor_spacing", value = TRUE)
+      shiny::updateCheckboxInput(session, "linked", value = FALSE)
+    }
+    shiny::observeEvent(map(), reset_sliders(), priority = 2)
+    shiny::observeEvent(input$vendor_map, reset_sliders())
+    output$vendor_chose <- shiny::reactive(isTRUE(setting()$vendor_chose))
+    shiny::outputOptions(output, "vendor_chose", suspendWhenHidden = FALSE)
+    follow <- function(moved, other) {
+      shiny::observeEvent(input[[moved]], {
+        if (isTRUE(input$linked) && !identical(input[[moved]], input[[other]])) {
+          shiny::updateSliderInput(session, other, value = input[[moved]])
+        }
+      }, ignoreInit = TRUE)
+    }
+    follow("inside", "outside")
+    follow("outside", "inside")
+    # a slider being dragged reports every step; wait until it rests
+    sliders <- shiny::debounce(shiny::reactive({
+      list(inside = input$inside, outside = input$outside,
+           spacing = input$spacing, vendor_spacing = input$vendor_spacing)
+    }), 250)
+    shiny::observeEvent(sliders(), {
+      now <- setting()
+      shiny::req(now)
+      moved <- sliders()
+      # a slider stops at half millimetres, which a vendor's limit need not
+      start <- gm_choice_start(map()$shell)
+      for (side in c("inside", "outside")) {
+        near <- abs(moved[[side]] - start[[side]]) <= 0.25
+        now[[side]] <- if (near) start[[side]] else moved[[side]]
+      }
+      now["spacing"] <- list(
+        if (now$vendor_chose && isTRUE(moved$vendor_spacing)) NULL else moved$spacing
+      )
+      setting(now)
+    }, ignoreInit = TRUE)
+    field_shown <- shiny::reactive({
+      fields <- names(map()$shell$fields)
+      # the menus still hold the last map's choices just after a new one opens
+      if (isTRUE(input$field %in% fields)) input$field else fields[1L]
+    })
+    choice <- shiny::reactive({
+      shiny::req(map(), setting())
+      gm_choice_apply(map()$shell, setting(), field_shown())
+    })
+    output$used <- shiny::renderUI({
+      shiny::p(class = "gram-note",
+               gm_choice_note(map()$shell, choice(), field_shown()))
+    })
+
     surface_drawn <- shiny::reactiveVal(FALSE)
     # What the surface should show now
     shown <- shiny::reactive({
-      fields <- names(map()$shell$fields)
-      # the menus still hold the last map's choices just after a new one opens
-      field <- if (isTRUE(input$field %in% fields)) input$field else fields[1L]
       limits <- c(input$low, input$high)
       if (length(limits) != 2L || anyNA(limits) || limits[[1L]] >= limits[[2L]]) {
         limits <- NULL
       }
-      list(field = field, limits = limits, point = point(),
-           lesions = isTRUE(input$lesions))
+      list(field = field_shown(), limits = limits, point = point(),
+           lesions = isTRUE(input$lesions), accepted = choice()$accepted,
+           rejected = isTRUE(input$rejected), values = choice()$values)
     })
     # The map is sent once. After that only what changed is, so turning it
     # stays smooth and choosing a point does not send thousands again.
@@ -623,9 +723,12 @@ mapServer <- function(id, map, choose_map, present, go) {
       want <- shiny::isolate(shown())
       shiny::isolate(surface_drawn(FALSE))
       session$onFlushed(function() surface_drawn(TRUE))
+      painted <- map()
+      if (!is.null(want$values)) painted$shell$fields[[want$field]] <- want$values
       plot <- plot_map(
-        map(), field = want$field, limits = want$limits, selected = want$point,
-        lesions = want$lesions, source = source
+        painted, field = want$field, limits = want$limits, selected = want$point,
+        lesions = want$lesions, accepted = want$accepted,
+        rejected = want$rejected, source = source
       )
       sent$state <- want
       plot <- gm_map_widget(plot)
@@ -731,6 +834,12 @@ gm_describe_point <- function(map, point_id) {
     }
   }
   if ("label" %in% names(row) && !is.na(row$label)) said <- c(said, row$label)
+  away <- row$signed_distance
+  if (length(away) && !is.na(away)) {
+    said <- c(said, paste(sprintf("%.1f mm", abs(away)),
+                          if (away < 0) "inside" else "outside", "the shell"))
+  }
+  if (isFALSE(row$vendor_used)) said <- c(said, "not used in the vendor's map")
   shiny::p(class = "gram-note", paste0(paste(said, collapse = ", "), "."))
 }
 

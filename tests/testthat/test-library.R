@@ -289,9 +289,11 @@ test_that("the app sends a map once and can address its parts", {
   widget <- gm_map_widget(plot_map(map, lesions = FALSE))
   expect_equal(
     gm_map_traces(widget),
-    c(surface = 0L, points = 1L, lesions = 2L, selected = 3L, scale = 4L)
+    c(surface = 0L, points = 1L, rejected = 2L, lesions = 3L, selected = 4L,
+      scale = 5L)
   )
   # with nothing chosen the mark is there, ready, but not shown
+  expect_false(widget$x$data[[5]]$visible)
   expect_false(widget$x$data[[4]]$visible)
   expect_false(widget$x$data[[3]]$visible)
   expect_null(widget$x$attrs)
@@ -299,4 +301,48 @@ test_that("the app sends a map once and can address its parts", {
   mark <- gm_map_mark(map, "b")
   expect_equal(mark$y, widget$x$data[[2]]$y[[2]])
   expect_null(gm_map_mark(map, "zz"))
+})
+
+test_that("the sliders start from the vendor's map and recolour it when moved", {
+  skip_if_not_installed("MESH")
+  shell <- list(
+    vertices = rbind(c(0, 0, 0), c(10, 0, 0), c(0, 10, 0), c(0, 0, 10)),
+    faces = rbind(c(1, 2, 3), c(1, 2, 4), c(1, 3, 4), c(2, 3, 4)),
+    fields = data.frame(bipolar_voltage = c(5, 5, 5, 5), other = 1),
+    points = data.frame(
+      point_id = c("a", "b", "c"), vendor_point_id = 1:3,
+      x = c(0, 10, 0), y = c(0, 0, 10), z = 0,
+      signed_distance = c(-1, 2, -12), bipolar_voltage = c(1, 2, 3),
+      vendor_displayed = TRUE, vendor_used = c(TRUE, TRUE, FALSE)
+    ),
+    filters = data.frame(
+      filter_id = c("interior_projection_distance",
+                    "exterior_projection_distance", "interpolation_distance"),
+      value = c(7, 7, 4), active = TRUE
+    )
+  )
+  start <- gm_choice_start(shell)
+  expect_equal(start$inside, 7)
+  expect_equal(start$most, c(inside = 12, outside = 7))
+  opened <- gm_choice_apply(shell, start, "bipolar_voltage")
+  expect_equal(opened$accepted, c(TRUE, TRUE, FALSE))
+  expect_null(opened$values)
+  expect_match(gm_choice_note(shell, opened, "bipolar_voltage"),
+               "2 of 3 points used. Colors are the vendor's", fixed = TRUE)
+
+  start$inside <- 12
+  start$outside <- 1
+  moved <- gm_choice_apply(shell, start, "bipolar_voltage")
+  expect_equal(moved$accepted, c(TRUE, FALSE, TRUE))
+  expect_equal(moved$values, c(1, NA, 3, NA))
+  expect_match(gm_choice_note(shell, moved, "bipolar_voltage"), "recalculated")
+  # a colour the points know nothing of is left as it is
+  expect_null(gm_choice_apply(shell, start, "other")$values)
+
+  # an export that records no choice opens with every point
+  shell$filters <- NULL
+  shell$points$vendor_used <- NULL
+  start <- gm_choice_start(shell)
+  expect_equal(c(start$inside, start$outside, start$spacing), c(12, 2, 0))
+  expect_true(all(gm_choice_apply(shell, start, "bipolar_voltage")$accepted))
 })

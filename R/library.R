@@ -341,14 +341,14 @@ open_map <- function(path,
   )
 }
 
-# An import made before a study kept its recordings and clocks is made again
+# An import made before points kept their distance to the shell is made again
 gm_bundle_is_current <- function(bundle) {
   manifest <- file.path(bundle, "manifest.json")
   if (!file.exists(manifest)) {
     return(FALSE)
   }
   version <- jsonlite::read_json(manifest)$format_version
-  utils::compareVersion(as.character(version %||% "0"), "0.2.0") >= 0
+  utils::compareVersion(as.character(version %||% "0"), "0.3.1") >= 0
 }
 
 #' Open what one mapping point was recorded on

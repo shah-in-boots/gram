@@ -80,6 +80,28 @@ gm_map_traces <- function(widget) {
   )
 }
 
+# Every mapping point as it is drawn: lifted off the wall, with its hover text
+gm_map_dots <- function(shell) {
+  points <- shell$points
+  axes <- c("x", "y", "z")
+  if (!nrow(points)) {
+    return(points)
+  }
+  points[axes] <- as.data.frame(gm_lift(points[axes], shell$vertices))
+  described <- paste0("Point ", points$vendor_point_id)
+  for (name in intersect(names(gm_map_labels), names(points))) {
+    described <- paste0(
+      described, "<br>", gm_map_labels[[name]], ": ",
+      ifelse(is.na(points[[name]]), "none", signif(points[[name]], 3))
+    )
+  }
+  if ("label" %in% names(points)) {
+    described <- paste0(described, "<br>", ifelse(is.na(points$label), "", points$label))
+  }
+  points$described <- described
+  points
+}
+
 #' Draw an electroanatomical map
 #'
 #' Mapping points and ablation points are drawn slightly outside the surface so
@@ -95,6 +117,10 @@ gm_map_traces <- function(widget) {
 #'   1.5 mV for bipolar voltage and to the range of the data otherwise.
 #' @param selected `point_id` of a mapping point to mark.
 #' @param lesions Whether to draw ablation points.
+#' @param accepted One `TRUE` or `FALSE` per mapping point, as
+#'   [MESH::mesh_accept_points()] gives. Rejected points are drawn grey, or not
+#'   at all. Defaults to all of them accepted.
+#' @param rejected Whether to draw rejected points.
 #' @param source Plotly source name, for reading clicks in Shiny. A click on a
 #'   mapping point carries its `point_id` as `customdata`.
 #' @return A plotly widget.
@@ -105,6 +131,8 @@ plot_map <- function(map,
                      limits = NULL,
                      selected = NULL,
                      lesions = TRUE,
+                     accepted = NULL,
+                     rejected = FALSE,
                      source = "gram-map") {
   if (!requireNamespace("plotly", quietly = TRUE)) {
     stop("plot_map() needs the plotly package", call. = FALSE)
@@ -135,33 +163,33 @@ plot_map <- function(map,
     showlegend = FALSE
   )
 
-  points <- shell$points
   axes <- c("x", "y", "z")
-  points[axes] <- as.data.frame(gm_lift(points[axes], shell$vertices))
+  points <- gm_map_dots(shell)
+  accepted <- accepted %||% rep(TRUE, nrow(points))
   if (nrow(points) > 0L) {
-    described <- paste0("Point ", points$vendor_point_id)
-    for (name in intersect(names(gm_map_labels), names(points))) {
-      described <- paste0(
-        described, "<br>", gm_map_labels[[name]], ": ",
-        ifelse(is.na(points[[name]]), "none", signif(points[[name]], 3))
+    draw <- function(plot, which, meta, name, color, visible, share) {
+      dots <- points[which, ]
+      # plotly drops a trace without points, and the app needs it to be there
+      if (!nrow(dots)) {
+        dots <- points[1L, ]
+        visible <- FALSE
+      }
+      plotly::add_trace(
+        plot,
+        type = "scatter3d", mode = "markers", meta = meta, visible = visible,
+        x = dots$x, y = dots$y, z = dots$z,
+        customdata = dots$point_id, text = dots$described, hoverinfo = "text",
+        marker = list(
+          # thousands of points at full size would hide the surface
+          size = share * if (nrow(points) > 1500) 2 else 4.5,
+          color = color, line = list(color = "#2a2520", width = 1)
+        ),
+        name = name
       )
     }
-    if ("label" %in% names(points)) {
-      described <- paste0(described, "<br>", ifelse(is.na(points$label), "", points$label))
-    }
-    plot <- plotly::add_trace(
-      plot,
-      type = "scatter3d", mode = "markers", meta = "points",
-      x = points$x, y = points$y, z = points$z,
-      customdata = points$point_id,
-      text = described, hoverinfo = "text",
-      marker = list(
-        # thousands of points at full size would hide the surface
-        size = if (nrow(shell$points) > 1500) 2 else 4.5,
-        color = "#ffffff", line = list(color = "#2a2520", width = 1)
-      ),
-      name = "Mapping points"
-    )
+    plot <- draw(plot, accepted, "points", "Mapping points", "#ffffff", TRUE, 1)
+    plot <- draw(plot, !accepted, "rejected", "Rejected points", "#8d867b",
+                 isTRUE(rejected), 0.8)
   }
   if (!is.null(shell$lesions) && nrow(shell$lesions) > 0L) {
     burned <- gm_lift(shell$lesions[axes], shell$vertices)

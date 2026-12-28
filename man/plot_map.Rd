@@ -10,6 +10,8 @@ plot_map(
   limits = NULL,
   selected = NULL,
   lesions = TRUE,
+  accepted = NULL,
+  rejected = FALSE,
   source = "gram-map"
 )
 }
@@ -26,6 +28,12 @@ value are grey.}
 \item{selected}{\code{point_id} of a mapping point to mark.}
 
 \item{lesions}{Whether to draw ablation points.}
+
+\item{accepted}{One \code{TRUE} or \code{FALSE} per mapping point, as
+\code{\link[MESH:mesh_accept_points]{MESH::mesh_accept_points()}} gives. Rejected points are drawn grey, or not
+at all. Defaults to all of them accepted.}
+
+\item{rejected}{Whether to draw rejected points.}
 
 \item{source}{Plotly source name, for reading clicks in Shiny. A click on a
 mapping point carries its \code{point_id} as \code{customdata}.}
