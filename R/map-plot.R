@@ -11,7 +11,13 @@ gm_map_labels <- c(
   unipolar_voltage = "Unipolar voltage (mV)",
   lat = "Local activation time (ms)",
   impedance = "Impedance (ohm)",
-  force = "Contact force (g)"
+  force = "Contact force (g)",
+  peak_negative = "Negative peak (mV)",
+  peak_frequency = "Peak frequency (Hz)",
+  cfe_mean = "CFE mean (ms)",
+  cfe_stddev = "CFE standard deviation (ms)",
+  fractionation = "Fractionation (count)",
+  score = "Vendor's beat score"
 )
 
 # Colour limits a reader expects: 0.5 to 1.5 mV for bipolar scar and border
@@ -113,6 +119,11 @@ gm_map_dots <- function(shell) {
 #' @param field Which value colours the surface, such as `"bipolar_voltage"` or
 #'   `"lat"`. Defaults to the first the map has. Parts of the surface with no
 #'   value are grey.
+#' @param colors `"points"` works the colours out from the accepted mapping
+#'   points. `"vendor"` takes those the mapping system exported, where it did.
+#'   A value the points do not have is always the vendor's.
+#' @param reach How far from a point, in mm, the surface is still coloured from
+#'   it. Defaults to the distance the map was made with, or 10 mm.
 #' @param limits Two numbers, the ends of the colour scale. Defaults to 0.5 and
 #'   1.5 mV for bipolar voltage and to the range of the data otherwise.
 #' @param selected `point_id` of a mapping point to mark.
@@ -133,16 +144,23 @@ plot_map <- function(map,
                      lesions = TRUE,
                      accepted = NULL,
                      rejected = FALSE,
+                     colors = c("points", "vendor"),
+                     reach = NULL,
                      source = "gram-map") {
   if (!requireNamespace("plotly", quietly = TRUE)) {
     stop("plot_map() needs the plotly package", call. = FALSE)
   }
   shell <- map$shell
-  field <- field %||% names(shell$fields)[1L]
-  if (length(field) != 1L || is.na(field) || !field %in% names(shell$fields)) {
+  colors <- match.arg(colors)
+  field <- field %||% gm_map_fields(shell)[1L]
+  if (length(field) != 1L || is.na(field) || !field %in% gm_map_fields(shell)) {
     field <- NULL
   }
-  values <- if (is.null(field)) rep(NA_real_, nrow(shell$vertices)) else shell$fields[[field]]
+  values <- if (is.null(field)) {
+    rep(NA_real_, nrow(shell$vertices))
+  } else {
+    gm_map_values(shell, field, accepted, colors == "vendor", reach)$values
+  }
   limits <- limits %||% gm_map_limits(field, values)
   if (!is.numeric(limits) || length(limits) != 2L || any(!is.finite(limits)) ||
         limits[[1L]] >= limits[[2L]]) {

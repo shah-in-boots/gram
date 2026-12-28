@@ -19,43 +19,64 @@ gm_choice_start <- function(shell) {
     # nothing means the vendor's own choice of duplicates
     spacing = if (chosen) NULL else 0,
     most = c(inside = inside$most, outside = outside$most),
-    vendor_chose = chosen
+    vendor_chose = chosen,
+    vendor_colors = FALSE,
+    reach = limits[["interpolation"]]
   )
 }
 
-# Accepted points, and the values that colour the shell. At the starting
-# setting the colours are the vendor's own; otherwise MESH works them out.
+# What can colour the shell: every value the points have, and what the vendor
+# drew on the shell without giving the points a value for it.
+gm_map_fields <- function(shell) {
+  own <- intersect(names(gm_map_labels), names(shell$points))
+  own <- own[vapply(own, function(name) any(is.finite(shell$points[[name]])), NA)]
+  drawn <- names(shell$fields)
+  c(intersect(drawn, own), setdiff(own, drawn), setdiff(drawn, own))
+}
+
+# The values that colour the shell, and whose they are. The point values are
+# the source; the vendor's own colours are used when asked for, or when the
+# points have no value to work them out from.
+gm_map_values <- function(shell, field, accepted = NULL, vendor = FALSE,
+                          reach = NULL) {
+  drawn <- field %in% names(shell$fields)
+  measured <- field %in% names(shell$points) &&
+    any(is.finite(shell$points[[field]]))
+  if (drawn && (vendor || !measured)) {
+    return(list(values = shell$fields[[field]], vendor = TRUE))
+  }
+  accepted <- accepted %||% rep(TRUE, nrow(shell$points))
+  values <- MESH::mesh_color_shell(shell, accepted, fields = field,
+                                   distance = reach)[[field]]
+  list(values = values, vendor = FALSE)
+}
+
+# Accepted points, and the colours they give the shell
 gm_choice_apply <- function(shell, choice, field) {
-  start <- gm_choice_start(shell)
-  keys <- c("inside", "outside", "spacing")
-  untouched <- identical(
-    lapply(choice[keys], as.double), lapply(start[keys], as.double)
-  )
   accepted <- MESH::mesh_accept_points(
     shell, inside = choice$inside, outside = choice$outside,
     spacing = choice$spacing
   )
-  values <- NULL
-  if (!untouched && length(field) == 1L && !is.na(field)) {
-    values <- MESH::mesh_color_shell(shell, accepted, fields = field)[[field]]
+  colors <- if (length(field) == 1L && !is.na(field)) {
+    gm_map_values(shell, field, accepted, isTRUE(choice$vendor_colors), choice$reach)
   }
-  list(accepted = accepted, values = values, untouched = untouched)
+  list(accepted = accepted, values = colors$values, vendor = colors$vendor)
 }
 
 gm_choice_note <- function(shell, choice, field) {
-  total <- length(choice$accepted)
   count <- function(n) format(n, big.mark = ",")
-  colors <- if (is.null(field) || is.na(field)) {
+  colors <- if (is.null(choice$values)) {
     NULL
-  } else if (choice$untouched) {
+  } else if (!choice$vendor) {
+    "Colors are calculated from these points."
+  } else if (any(is.finite(shell$points[[field]]))) {
     "Colors are the vendor's."
-  } else if (is.null(choice$values)) {
-    "The points have no value for this color, so the vendor's stays."
   } else {
-    "Colors are recalculated from these points, not the vendor's."
+    "The points have no value for this color, so it is the vendor's."
   }
   paste(c(
-    paste0(count(sum(choice$accepted)), " of ", count(total), " points used."),
+    paste0(count(sum(choice$accepted)), " of ", count(length(choice$accepted)),
+           " points used."),
     colors
   ), collapse = " ")
 }

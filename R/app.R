@@ -506,7 +506,12 @@ mapUI <- function(id) {
               ),
               shiny::checkboxInput(ns("rejected"), "Show rejected points", FALSE)
             ),
-            shiny::actionButton(ns("vendor_map"), "Vendor's map", class = "btn-sm")
+            shiny::sliderInput(ns("reach"), "Color reach (mm)", 1, 30, 10,
+                               step = 0.5, width = "12rem"),
+            shiny::div(
+              shiny::checkboxInput(ns("vendor_colors"), "Vendor's colors", FALSE),
+              shiny::actionButton(ns("vendor_map"), "Back to the start", class = "btn-sm")
+            )
           ),
           shiny::uiOutput(ns("used")),
           plotly::plotlyOutput(ns("surface"), height = "520px")
@@ -571,7 +576,7 @@ gm_update_surface <- function(session, map, traces, from, to) {
   colors <- c("field", "limits", "values")
   recolour <- !identical(from[colors], to[colors])
   if (recolour && length(to$field) == 1L && !is.na(to$field)) {
-    values <- to$values %||% map$shell$fields[[to$field]]
+    values <- to$values
     limits <- to$limits %||% gm_map_limits(to$field, values)
     restyle("surface", vertexcolor = list(gm_map_ramp(values, limits)))
     restyle("scale", marker.cmin = limits[[1L]], marker.cmax = limits[[2L]],
@@ -600,7 +605,7 @@ mapServer <- function(id, map, choose_map, present, go) {
     })
 
     shiny::observeEvent(map(), {
-      fields <- names(map()$shell$fields)
+      fields <- gm_map_fields(map()$shell)
       labels <- ifelse(fields %in% names(gm_map_labels), gm_map_labels[fields], fields)
       shiny::updateSelectInput(session, "field", choices = stats::setNames(fields, labels))
       points <- map()$shell$points
@@ -656,6 +661,9 @@ mapServer <- function(id, map, choose_map, present, go) {
       shiny::updateSliderInput(session, "spacing", value = start$spacing %||% 1)
       shiny::updateCheckboxInput(session, "vendor_spacing", value = TRUE)
       shiny::updateCheckboxInput(session, "linked", value = FALSE)
+      shiny::updateSliderInput(session, "reach", value = start$reach,
+                               max = max(30, start$reach))
+      shiny::updateCheckboxInput(session, "vendor_colors", value = FALSE)
     }
     shiny::observeEvent(map(), reset_sliders(), priority = 2)
     shiny::observeEvent(input$vendor_map, reset_sliders())
@@ -673,7 +681,8 @@ mapServer <- function(id, map, choose_map, present, go) {
     # a slider being dragged reports every step; wait until it rests
     sliders <- shiny::debounce(shiny::reactive({
       list(inside = input$inside, outside = input$outside,
-           spacing = input$spacing, vendor_spacing = input$vendor_spacing)
+           spacing = input$spacing, vendor_spacing = input$vendor_spacing,
+           reach = input$reach, vendor_colors = input$vendor_colors)
     }), 250)
     shiny::observeEvent(sliders(), {
       now <- setting()
@@ -681,17 +690,18 @@ mapServer <- function(id, map, choose_map, present, go) {
       moved <- sliders()
       # a slider stops at half millimetres, which a vendor's limit need not
       start <- gm_choice_start(map()$shell)
-      for (side in c("inside", "outside")) {
+      for (side in c("inside", "outside", "reach")) {
         near <- abs(moved[[side]] - start[[side]]) <= 0.25
         now[[side]] <- if (near) start[[side]] else moved[[side]]
       }
+      now$vendor_colors <- moved$vendor_colors
       now["spacing"] <- list(
         if (now$vendor_chose && isTRUE(moved$vendor_spacing)) NULL else moved$spacing
       )
       setting(now)
     }, ignoreInit = TRUE)
     field_shown <- shiny::reactive({
-      fields <- names(map()$shell$fields)
+      fields <- gm_map_fields(map()$shell)
       # the menus still hold the last map's choices just after a new one opens
       if (isTRUE(input$field %in% fields)) input$field else fields[1L]
     })
@@ -713,7 +723,8 @@ mapServer <- function(id, map, choose_map, present, go) {
       }
       list(field = field_shown(), limits = limits, point = point(),
            lesions = isTRUE(input$lesions), accepted = choice()$accepted,
-           rejected = isTRUE(input$rejected), values = choice()$values)
+           rejected = isTRUE(input$rejected), values = choice()$values,
+           vendor = isTRUE(choice()$vendor), reach = setting()$reach)
     })
     # The map is sent once. After that only what changed is, so turning it
     # stays smooth and choosing a point does not send thousands again.
@@ -723,12 +734,11 @@ mapServer <- function(id, map, choose_map, present, go) {
       want <- shiny::isolate(shown())
       shiny::isolate(surface_drawn(FALSE))
       session$onFlushed(function() surface_drawn(TRUE))
-      painted <- map()
-      if (!is.null(want$values)) painted$shell$fields[[want$field]] <- want$values
       plot <- plot_map(
-        painted, field = want$field, limits = want$limits, selected = want$point,
+        map(), field = want$field, limits = want$limits, selected = want$point,
         lesions = want$lesions, accepted = want$accepted,
-        rejected = want$rejected, source = source
+        rejected = want$rejected, reach = want$reach,
+        colors = if (want$vendor) "vendor" else "points", source = source
       )
       sent$state <- want
       plot <- gm_map_widget(plot)
@@ -775,8 +785,10 @@ mapServer <- function(id, map, choose_map, present, go) {
 }
 
 gm_update_limits <- function(session, map, field) {
-  if (is.null(field) || !field %in% names(map$shell$fields)) return()
-  limits <- gm_map_limits(field, map$shell$fields[[field]])
+  if (is.null(field) || !field %in% gm_map_fields(map$shell)) return()
+  values <- map$shell$points[[field]]
+  if (!any(is.finite(values))) values <- map$shell$fields[[field]]
+  limits <- gm_map_limits(field, values)
   shiny::updateNumericInput(session, "low", value = limits[[1L]])
   shiny::updateNumericInput(session, "high", value = limits[[2L]])
 }

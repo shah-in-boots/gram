@@ -12,6 +12,8 @@ plot_map(
   lesions = TRUE,
   accepted = NULL,
   rejected = FALSE,
+  colors = c("points", "vendor"),
+  reach = NULL,
   source = "gram-map"
 )
 }
@@ -34,6 +36,13 @@ value are grey.}
 at all. Defaults to all of them accepted.}
 
 \item{rejected}{Whether to draw rejected points.}
+
+\item{colors}{\code{"points"} works the colours out from the accepted mapping
+points. \code{"vendor"} takes those the mapping system exported, where it did.
+A value the points do not have is always the vendor's.}
+
+\item{reach}{How far from a point, in mm, the surface is still coloured from
+it. Defaults to the distance the map was made with, or 10 mm.}
 
 \item{source}{Plotly source name, for reading clicks in Shiny. A click on a
 mapping point carries its \code{point_id} as \code{customdata}.}

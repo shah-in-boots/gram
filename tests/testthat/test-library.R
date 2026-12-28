@@ -326,18 +326,31 @@ test_that("the sliders start from the vendor's map and recolour it when moved", 
   expect_equal(start$most, c(inside = 12, outside = 7))
   opened <- gm_choice_apply(shell, start, "bipolar_voltage")
   expect_equal(opened$accepted, c(TRUE, TRUE, FALSE))
-  expect_null(opened$values)
+  # the point values colour the shell from the start, not the vendor's fives
+  expect_equal(opened$values, c(1, 2, NA, NA))
   expect_match(gm_choice_note(shell, opened, "bipolar_voltage"),
-               "2 of 3 points used. Colors are the vendor's", fixed = TRUE)
+               "2 of 3 points used. Colors are calculated", fixed = TRUE)
+  start$vendor_colors <- TRUE
+  vendor <- gm_choice_apply(shell, start, "bipolar_voltage")
+  expect_equal(vendor$values, rep(5, 4))
+  expect_match(gm_choice_note(shell, vendor, "bipolar_voltage"), "the vendor's")
+  start$vendor_colors <- FALSE
 
   start$inside <- 12
   start$outside <- 1
   moved <- gm_choice_apply(shell, start, "bipolar_voltage")
   expect_equal(moved$accepted, c(TRUE, FALSE, TRUE))
   expect_equal(moved$values, c(1, NA, 3, NA))
-  expect_match(gm_choice_note(shell, moved, "bipolar_voltage"), "recalculated")
-  # a colour the points know nothing of is left as it is
-  expect_null(gm_choice_apply(shell, start, "other")$values)
+  start$reach <- 100
+  expect_false(anyNA(gm_choice_apply(shell, start, "bipolar_voltage")$values))
+  # a colour the points know nothing of can only be the vendor's
+  other <- gm_choice_apply(shell, start, "other")
+  expect_equal(other$values, rep(1, 4))
+  expect_match(gm_choice_note(shell, other, "other"), "no value for this color")
+  # a value only the points have can colour the shell too
+  shell$points$lat <- c(-10, 0, 10)
+  expect_equal(gm_map_fields(shell), c("bipolar_voltage", "lat", "other"))
+  expect_equal(gm_map_values(shell, "lat")$values, c(-10, 0, 10, NA))
 
   # an export that records no choice opens with every point
   shell$filters <- NULL
