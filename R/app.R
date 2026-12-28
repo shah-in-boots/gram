@@ -484,11 +484,7 @@ mapUI <- function(id) {
             shiny::numericInput(ns("low"), NULL, 0.5, step = 0.1, width = "6rem"),
             shiny::span("to"),
             shiny::numericInput(ns("high"), NULL, 1.5, step = 0.1, width = "6rem"),
-            shiny::checkboxInput(ns("lesions"), "Ablation", TRUE, width = "6rem"),
-            shiny::conditionalPanel(
-              "output.has_cut", ns = ns,
-              shiny::checkboxInput(ns("cut"), "Cut parts", FALSE, width = "6rem")
-            )
+            shiny::checkboxInput(ns("lesions"), "Ablation", TRUE, width = "6rem")
           ),
           shiny::div(
             class = "gram-bar",
@@ -565,9 +561,6 @@ gm_update_surface <- function(session, map, traces, from, to) {
   }
   if (!identical(from$lesions, to$lesions)) {
     restyle("lesions", visible = to$lesions)
-  }
-  if (!identical(from$cut, to$cut)) {
-    restyle("cut", visible = to$cut)
   }
   if (!identical(from$accepted, to$accepted)) {
     dots <- gm_map_dots(map$shell)
@@ -745,8 +738,6 @@ mapServer <- function(id, map, choose_map, present, go) {
     shiny::observeEvent(input$accept, decide("accept"))
     shiny::observeEvent(input$reject, decide("reject"))
     shiny::observeEvent(input$undecide, decide("clear"))
-    output$has_cut <- shiny::reactive(!is.null(map()$shell$cut))
-    shiny::outputOptions(output, "has_cut", suspendWhenHidden = FALSE)
     current_shell <- shiny::reactive({
       shell <- map()$shell
       # just after a new map opens, the decisions may still be the last one's
@@ -773,8 +764,7 @@ mapServer <- function(id, map, choose_map, present, go) {
       list(field = field_shown(), limits = limits, point = point(),
            lesions = isTRUE(input$lesions), accepted = choice()$accepted,
            rejected = isTRUE(input$rejected), values = choice()$values,
-           vendor = isTRUE(choice()$vendor), reach = setting()$reach,
-           cut = isTRUE(input$cut))
+           vendor = isTRUE(choice()$vendor), reach = setting()$reach)
     })
     # The map is sent once. After that only what changed is, so turning it
     # stays smooth and choosing a point does not send thousands again.
@@ -787,7 +777,7 @@ mapServer <- function(id, map, choose_map, present, go) {
       plot <- plot_map(
         map(), field = want$field, limits = want$limits, selected = want$point,
         lesions = want$lesions, accepted = want$accepted,
-        rejected = want$rejected, reach = want$reach, cut = want$cut,
+        rejected = want$rejected, reach = want$reach,
         colors = if (want$vendor) "vendor" else "points", source = source
       )
       sent$state <- want

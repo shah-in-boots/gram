@@ -341,8 +341,7 @@ open_map <- function(path,
   )
 }
 
-# An import made before the shell kept what was cut from it is made again.
-# MESH carries over what a person decided in the old one.
+# An import in an older format is made again. MESH carries over what a person decided in the old one.
 gm_bundle_is_current <- function(bundle) {
   manifest <- file.path(bundle, "manifest.json")
   if (!file.exists(manifest)) {
