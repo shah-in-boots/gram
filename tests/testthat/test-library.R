@@ -352,10 +352,36 @@ test_that("the sliders start from the vendor's map and recolour it when moved", 
   expect_equal(gm_map_fields(shell), c("bipolar_voltage", "lat", "other"))
   expect_equal(gm_map_values(shell, "lat")$values, c(-10, 0, 10, NA))
 
+  # a decision by hand holds against the limits, and is counted
+  shell$points$decision <- c("reject", NA, "accept")
+  by_hand <- gm_choice_apply(shell, gm_choice_start(shell), "bipolar_voltage")
+  expect_equal(by_hand$accepted, c(FALSE, TRUE, TRUE))
+  expect_match(gm_choice_note(shell, by_hand, "bipolar_voltage"),
+               "By hand: 1 accepted, 1 rejected.", fixed = TRUE)
+  shell$points$decision <- NULL
+
   # an export that records no choice opens with every point
   shell$filters <- NULL
   shell$points$vendor_used <- NULL
   start <- gm_choice_start(shell)
   expect_equal(c(start$inside, start$outside, start$spacing), c(12, 2, 0))
   expect_true(all(gm_choice_apply(shell, start, "bipolar_voltage")$accepted))
+})
+
+test_that("the parts cut from a shell are drawn only when asked for", {
+  skip_if_not_installed("plotly")
+  map <- list(map_id = "m", shell = list(
+    vertices = rbind(c(0, 0, 0), c(10, 0, 0), c(0, 10, 0), c(0, 0, 10)),
+    faces = rbind(c(1, 2, 3), c(1, 2, 4)),
+    fields = data.frame(bipolar_voltage = c(0.2, 1, 2, NA)),
+    points = data.frame(point_id = "a", vendor_point_id = 1, x = 10, y = 0, z = 0),
+    lesions = NULL,
+    cut = list(vertices = rbind(c(0, 0, 0), c(0, 10, 0), c(0, 0, 10)),
+               faces = rbind(1:3))
+  ))
+  widget <- gm_map_widget(plot_map(map))
+  at <- gm_map_traces(widget)[["cut"]] + 1L
+  expect_false(widget$x$data[[at]]$visible)
+  widget <- gm_map_widget(plot_map(map, cut = TRUE))
+  expect_true(widget$x$data[[at]]$visible)
 })

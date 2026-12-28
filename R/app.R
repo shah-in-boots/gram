@@ -484,7 +484,11 @@ mapUI <- function(id) {
             shiny::numericInput(ns("low"), NULL, 0.5, step = 0.1, width = "6rem"),
             shiny::span("to"),
             shiny::numericInput(ns("high"), NULL, 1.5, step = 0.1, width = "6rem"),
-            shiny::checkboxInput(ns("lesions"), "Ablation", TRUE, width = "6rem")
+            shiny::checkboxInput(ns("lesions"), "Ablation", TRUE, width = "6rem"),
+            shiny::conditionalPanel(
+              "output.has_cut", ns = ns,
+              shiny::checkboxInput(ns("cut"), "Cut parts", FALSE, width = "6rem")
+            )
           ),
           shiny::div(
             class = "gram-bar",
@@ -526,6 +530,12 @@ mapUI <- function(id) {
             shiny::actionButton(ns("compare"), "Compare with study", class = "btn-sm"),
             shiny::actionButton(ns("present"), "Send to Present", class = "btn-sm btn-primary")
           ),
+          shiny::div(
+            class = "gram-bar",
+            shiny::actionButton(ns("accept"), "Accept point", class = "btn-sm"),
+            shiny::actionButton(ns("reject"), "Reject point", class = "btn-sm"),
+            shiny::actionButton(ns("undecide"), "Leave it to the sliders", class = "btn-sm")
+          ),
           shiny::uiOutput(ns("about")),
           gram_plotOutput(ns("egm"), height = "auto")
         )
@@ -555,6 +565,9 @@ gm_update_surface <- function(session, map, traces, from, to) {
   }
   if (!identical(from$lesions, to$lesions)) {
     restyle("lesions", visible = to$lesions)
+  }
+  if (!identical(from$cut, to$cut)) {
+    restyle("cut", visible = to$cut)
   }
   if (!identical(from$accepted, to$accepted)) {
     dots <- gm_map_dots(map$shell)
@@ -705,13 +718,49 @@ mapServer <- function(id, map, choose_map, present, go) {
       # the menus still hold the last map's choices just after a new one opens
       if (isTRUE(input$field %in% fields)) input$field else fields[1L]
     })
+    # What was decided by hand is written to the bundle at once. The open map
+    # keeps the shell it was read with, so the decisions are held beside it and
+    # the surface is not drawn again for each.
+    decided <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(map(), {
+      points <- map()$shell$points
+      decided(points$decision %||% rep(NA_character_, nrow(points)))
+    }, priority = 2)
+    decide <- function(decision) {
+      shiny::req(map(), point())
+      saved <- tryCatch({
+        MESH::mesh_decide_points(map()$mesh, point(), decision, map_id = map()$map_id)
+        TRUE
+      }, error = function(e) {
+        shiny::showNotification(paste("Not saved:", conditionMessage(e)),
+                                type = "error", duration = 12)
+        FALSE
+      })
+      if (!saved) return()
+      now <- decided()
+      now[match(point(), map()$shell$points$point_id)] <-
+        if (decision == "clear") NA_character_ else decision
+      decided(now)
+    }
+    shiny::observeEvent(input$accept, decide("accept"))
+    shiny::observeEvent(input$reject, decide("reject"))
+    shiny::observeEvent(input$undecide, decide("clear"))
+    output$has_cut <- shiny::reactive(!is.null(map()$shell$cut))
+    shiny::outputOptions(output, "has_cut", suspendWhenHidden = FALSE)
+    current_shell <- shiny::reactive({
+      shell <- map()$shell
+      # just after a new map opens, the decisions may still be the last one's
+      shiny::req(length(decided()) == nrow(shell$points))
+      shell$points$decision <- decided()
+      shell
+    })
     choice <- shiny::reactive({
       shiny::req(map(), setting())
-      gm_choice_apply(map()$shell, setting(), field_shown())
+      gm_choice_apply(current_shell(), setting(), field_shown())
     })
     output$used <- shiny::renderUI({
       shiny::p(class = "gram-note",
-               gm_choice_note(map()$shell, choice(), field_shown()))
+               gm_choice_note(current_shell(), choice(), field_shown()))
     })
 
     surface_drawn <- shiny::reactiveVal(FALSE)
@@ -724,7 +773,8 @@ mapServer <- function(id, map, choose_map, present, go) {
       list(field = field_shown(), limits = limits, point = point(),
            lesions = isTRUE(input$lesions), accepted = choice()$accepted,
            rejected = isTRUE(input$rejected), values = choice()$values,
-           vendor = isTRUE(choice()$vendor), reach = setting()$reach)
+           vendor = isTRUE(choice()$vendor), reach = setting()$reach,
+           cut = isTRUE(input$cut))
     })
     # The map is sent once. After that only what changed is, so turning it
     # stays smooth and choosing a point does not send thousands again.
@@ -737,7 +787,7 @@ mapServer <- function(id, map, choose_map, present, go) {
       plot <- plot_map(
         map(), field = want$field, limits = want$limits, selected = want$point,
         lesions = want$lesions, accepted = want$accepted,
-        rejected = want$rejected, reach = want$reach,
+        rejected = want$rejected, reach = want$reach, cut = want$cut,
         colors = if (want$vendor) "vendor" else "points", source = source
       )
       sent$state <- want
@@ -768,7 +818,8 @@ mapServer <- function(id, map, choose_map, present, go) {
     })
     output$about <- shiny::renderUI({
       shiny::req(map(), point())
-      gm_describe_point(map(), point())
+      at <- match(point(), map()$shell$points$point_id)
+      gm_describe_point(map(), point(), decided()[at], choice()$accepted[at])
     })
 
     shiny::observeEvent(input$present, {
@@ -823,7 +874,7 @@ gm_point_markers <- function(map, point_id, offset = 0) {
   do.call(rbind, rows)
 }
 
-gm_describe_point <- function(map, point_id) {
+gm_describe_point <- function(map, point_id, decision = NA, accepted = NA) {
   row <- map$shell$points[map$shell$points$point_id == point_id, ]
   shiny::req(nrow(row) == 1L)
   said <- paste("Point", row$vendor_point_id)
@@ -850,6 +901,11 @@ gm_describe_point <- function(map, point_id) {
   if (length(away) && !is.na(away)) {
     said <- c(said, paste(sprintf("%.1f mm", abs(away)),
                           if (away < 0) "inside" else "outside", "the shell"))
+  }
+  if (decision %in% c("accept", "reject")) {
+    said <- c(said, paste0(decision, "ed by hand"))
+  } else if (!is.na(accepted)) {
+    said <- c(said, if (accepted) "used" else "left out by the limits")
   }
   if (isFALSE(row$vendor_used)) said <- c(said, "not used in the vendor's map")
   shiny::p(class = "gram-note", paste0(paste(said, collapse = ", "), "."))

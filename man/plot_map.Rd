@@ -14,6 +14,7 @@ plot_map(
   rejected = FALSE,
   colors = c("points", "vendor"),
   reach = NULL,
+  cut = FALSE,
   source = "gram-map"
 )
 }
@@ -43,6 +44,9 @@ A value the points do not have is always the vendor's.}
 
 \item{reach}{How far from a point, in mm, the surface is still coloured from
 it. Defaults to the distance the map was made with, or 10 mm.}
+
+\item{cut}{Whether to draw, faintly, the parts that were removed from the
+shell on the mapping system.}
 
 \item{source}{Plotly source name, for reading clicks in Shiny. A click on a
 mapping point carries its \code{point_id} as \code{customdata}.}

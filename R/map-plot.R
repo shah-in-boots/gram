@@ -132,6 +132,8 @@ gm_map_dots <- function(shell) {
 #'   [MESH::mesh_accept_points()] gives. Rejected points are drawn grey, or not
 #'   at all. Defaults to all of them accepted.
 #' @param rejected Whether to draw rejected points.
+#' @param cut Whether to draw, faintly, the parts that were removed from the
+#'   shell on the mapping system.
 #' @param source Plotly source name, for reading clicks in Shiny. A click on a
 #'   mapping point carries its `point_id` as `customdata`.
 #' @return A plotly widget.
@@ -146,6 +148,7 @@ plot_map <- function(map,
                      rejected = FALSE,
                      colors = c("points", "vendor"),
                      reach = NULL,
+                     cut = FALSE,
                      source = "gram-map") {
   if (!requireNamespace("plotly", quietly = TRUE)) {
     stop("plot_map() needs the plotly package", call. = FALSE)
@@ -180,6 +183,18 @@ plot_map <- function(map,
     hoverinfo = "skip",
     showlegend = FALSE
   )
+
+  if (!is.null(shell$cut)) {
+    gone <- shell$cut
+    plot <- plotly::add_trace(
+      plot,
+      type = "mesh3d", meta = "cut", visible = isTRUE(cut),
+      x = gone$vertices[, 1], y = gone$vertices[, 2], z = gone$vertices[, 3],
+      i = gone$faces[, 1] - 1, j = gone$faces[, 2] - 1, k = gone$faces[, 3] - 1,
+      color = I("#c9793f"), opacity = 0.3, hoverinfo = "skip",
+      showlegend = FALSE
+    )
+  }
 
   axes <- c("x", "y", "z")
   points <- gm_map_dots(shell)

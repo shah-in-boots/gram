@@ -77,6 +77,14 @@ gm_choice_note <- function(shell, choice, field) {
   paste(c(
     paste0(count(sum(choice$accepted)), " of ", count(length(choice$accepted)),
            " points used."),
+    gm_decided_note(shell$points$decision),
     colors
   ), collapse = " ")
+}
+
+gm_decided_note <- function(decision) {
+  said <- c(accept = "accepted", reject = "rejected")
+  count <- vapply(names(said), function(name) sum(decision %in% name), 0L)
+  said <- paste(count, said)[count > 0]
+  if (length(said)) paste0("By hand: ", paste(said, collapse = ", "), ".")
 }
