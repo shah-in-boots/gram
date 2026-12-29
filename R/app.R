@@ -538,7 +538,8 @@ mapUI <- function(id) {
               shiny::actionButton(ns("label_clear"), "Start over", class = "btn-sm")
             )
           ),
-          shiny::uiOutput(ns("labels"))
+          shiny::uiOutput(ns("labels")),
+          shiny::uiOutput(ns("front"))
         ),
         bslib::card(
           full_screen = TRUE,
@@ -804,6 +805,36 @@ mapServer <- function(id, map, choose_map, present, go) {
         MESH::mesh_unlabel(mesh, input$label_remove, map_id)
       })
     })
+    # Which way the patient lies: from the export, set here, or a guess
+    orientation <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(map(), orientation(map()$shell$orientation), priority = 2)
+    shiny::observeEvent(input$set_front, send_map(list(report = TRUE)))
+    shiny::observeEvent(input$surface_axes, {
+      shiny::req(map())
+      directions <- matrix(as.double(unlist(input$surface_axes)), 3L, byrow = TRUE)
+      tryCatch({
+        MESH::mesh_orient(map()$mesh, directions, map()$map_id)
+        orientation(list(directions = directions, source = "user"))
+      }, error = function(e) {
+        shiny::showNotification(paste("Not saved:", conditionMessage(e)),
+                                type = "error", duration = 12)
+      })
+    })
+    output$front <- shiny::renderUI({
+      shiny::req(map())
+      shiny::div(
+        class = "gram-bar gram-note",
+        switch(
+          orientation()$source %||% "none",
+          vendor = "The front of the patient comes from the export.",
+          user = "The front of the patient was set by hand.",
+          paste("The export does not say which way the patient faces, so AP is",
+                "a guess. Turn the map to the front view, then set it.")
+        ),
+        shiny::actionButton(session$ns("set_front"), "This view is AP",
+                            class = "btn-sm")
+      )
+    })
     output$labels <- shiny::renderUI({
       if (length(labels())) gm_label_list(labels(), session$ns("label_remove"))
     })
@@ -834,7 +865,7 @@ mapServer <- function(id, map, choose_map, present, go) {
            lesions = isTRUE(input$lesions), accepted = choice()$accepted,
            rejected = isTRUE(input$rejected), values = choice()$values,
            vendor = isTRUE(choice()$vendor), reach = setting()$reach,
-           labels = labels())
+           labels = labels(), orientation = orientation())
     })
     # The map is sent once. After that only what changed is, so turning it
     # stays smooth and choosing a point does not send thousands again.

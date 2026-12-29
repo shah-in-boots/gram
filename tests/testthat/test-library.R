@@ -183,6 +183,12 @@ test_that("a map is drawn with its points selectable", {
   expect_equal(unclass(drawn$faces)[1:3], 0:2)
   expect_equal(unclass(drawn$values), c(0.2, 1, NA, 3))
   expect_equal(unclass(drawn$limits), c(0.5, 1.5))
+  # with no orientation, x is left, y is the head and z is the front
+  expect_equal(unclass(drawn$axes), c(1, 0, 0, 0, 1, 0, 0, 0, 1))
+  map$shell$orientation <- list(
+    directions = rbind(c(0, 1, 0), c(0, 0, 1), c(1, 0, 0)), source = "vendor"
+  )
+  expect_equal(unclass(plot_map(map)$x$axes), c(0, 1, 0, 0, 0, 1, 1, 0, 0))
   # points sit a little off the wall, away from the middle
   expect_gt(drawn$points$at[[1L]], 10)
   expect_error(plot_map(map, limits = c(2, 1)), "increasing")

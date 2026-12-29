@@ -66,7 +66,8 @@ graphics hardware does all of this; nothing is computed in R meanwhile.
 Mapping points and ablation points are drawn slightly outside the surface so
 that they stay visible.
 
-The directions take the patient's left as x, the head as y and the front as
-z, which is how CARTO and EnSite export a map.
+The directions follow the map's orientation, which an EnSite export states
+and \code{\link[MESH:mesh_orient]{MESH::mesh_orient()}} sets. Without one they take the patient's left as
+x, the head as y and the front as z, which is a guess.
 }
 \concept{map}

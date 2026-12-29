@@ -94,6 +94,11 @@ gm_flat <- function(positions) {
   I(round(as.vector(t(unname(as.matrix(positions)))), 3))
 }
 
+# The patient's left, head and front in the map's axes, one after the other
+gm_map_axes <- function(orientation) {
+  I(as.vector(t(unname(orientation$directions %||% diag(3)))))
+}
+
 #' Draw an electroanatomical map
 #'
 #' Drag to turn the map, scroll to zoom, and drag with the right button to move
@@ -105,8 +110,9 @@ gm_flat <- function(positions) {
 #' Mapping points and ablation points are drawn slightly outside the surface so
 #' that they stay visible.
 #'
-#' The directions take the patient's left as x, the head as y and the front as
-#' z, which is how CARTO and EnSite export a map.
+#' The directions follow the map's orientation, which an EnSite export states
+#' and [MESH::mesh_orient()] sets. Without one they take the patient's left as
+#' x, the head as y and the front as z, which is a guess.
 #'
 #' @param map A map from [open_map()].
 #' @param field Which value colours the surface, such as `"bipolar_voltage"` or
@@ -179,6 +185,7 @@ plot_map <- function(map,
         faces = I(as.integer(t(shell$faces)) - 1L),
         ramp = lapply(gm_map_colors, rgb),
         blank = rgb(gm_map_blank),
+        axes = gm_map_axes(shell$orientation),
         points = list(
           id = I(as.character(points$point_id)),
           text = I(as.character(points$described)),
@@ -218,6 +225,7 @@ gm_map_patch <- function(from, to) {
   if (changed("lesions")) patch$show_lesions <- to$lesions
   if (changed("accepted")) patch$accepted <- I(to$accepted)
   if (changed("rejected")) patch$rejected <- to$rejected
+  if (changed("orientation")) patch$axes <- gm_map_axes(to$orientation)
   if (changed("labels")) patch$labels <- gm_map_labelled(to$labels)
   if (changed("field", "limits", "values") && !is.null(to$values)) {
     colored <- gm_map_colored(to$field, to$values, to$limits)

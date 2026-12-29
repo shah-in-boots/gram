@@ -32,8 +32,7 @@ if (window.HTMLWidgets && HTMLWidgets.shinyMode) {
   });
 }
 
-// Where the reader looks from, in the patient's axes: x to the left, y to the
-// head, z to the front
+// Where the reader looks from: how far to the patient's left, head and front
 var GRAM_MAP_VIEWS = {
   AP: [0, 0, 1], PA: [0, 0, -1],
   LAO: [Math.SQRT1_2, 0, Math.SQRT1_2], RAO: [-0.5, 0, Math.sqrt(0.75)],
@@ -323,17 +322,30 @@ GramMap.prototype.buildControls = function () {
   this.controls.addEventListener("end", function () { turning = false; requestAnimationFrame(step); });
 };
 GramMap.prototype.look = function (name) {
-  var T = window.GRAM3, v = GRAM_MAP_VIEWS[name], far = this.radius * 4;
+  var T = window.GRAM3, toward = GRAM_MAP_VIEWS[name], far = this.radius * 4, a = this.x.axes;
+  // from the patient's directions into the map's own axes
+  var turned = function (w) {
+    return [0, 1, 2].map(function (k) { return w[0] * a[k] + w[1] * a[3 + k] + w[2] * a[6 + k]; });
+  };
+  var v = turned(toward);
   this.controls.target.copy(this.center);
   this.eye.position.set(
     this.center.x + far * v[0], this.center.y + far * v[1], this.center.z + far * v[2]);
   // from above or below, the front of the chest is at the bottom or the top
-  this.eye.up.set(0, v[1] ? 0 : 1, v[1] ? -v[1] : 0);
+  this.eye.up.fromArray(turned([0, toward[1] ? 0 : 1, toward[1] ? -toward[1] : 0]));
   this.eye.zoom = 1;
   this.eye.lookAt(this.center);
   this.eye.updateProjectionMatrix();
   this.controls.update();
   this.draw();
+};
+// The present view as the patient's left, head and front, taking it to be AP:
+// left is to the right of the screen, the head is up, the front faces the reader
+GramMap.prototype.axesHere = function () {
+  var T = window.GRAM3, x = new T.Vector3(), y = new T.Vector3(), z = new T.Vector3();
+  this.eye.updateMatrixWorld();
+  this.eye.matrixWorld.extractBasis(x, y, z);
+  return [].concat(x.toArray(), y.toArray(), z.toArray());
 };
 GramMap.prototype.camera = function () {
   if (this.dead) return null;
@@ -685,7 +697,7 @@ GramMap.prototype.patch = function (p) {
   if (this.dead) return;
   var x = this.x, has = function (name) { return Object.prototype.hasOwnProperty.call(p, name); };
   if (has("accepted")) x.points.accepted = p.accepted;
-  ["values", "limits", "title", "selected", "rejected", "show_lesions", "labels"]
+  ["values", "limits", "title", "selected", "rejected", "show_lesions", "labels", "axes"]
     .forEach(function (name) { if (has(name)) x[name] = p[name]; });
   if (has("values") || has("limits")) this.paint();
   if (has("accepted")) this.setPoints();
@@ -694,6 +706,7 @@ GramMap.prototype.patch = function (p) {
   if (has("selected")) this.setSelected();
   if (has("labels")) this.setLabels();
   if (has("mode")) this.setMode(p.mode);
+  if (has("report")) this.tell("axes", this.axesHere());
   this.draw();
 };
 GramMap.prototype.dispose = function () {
