@@ -1,0 +1,11 @@
+# load order matters: three-gram creates window.GRAM3, which gram_map.js (the
+# binding, loaded automatically by name) reads
+dependencies:
+  - name: three-gram
+    version: 0.188.0
+    src: htmlwidgets/lib/three
+    script: three-gram.min.js
+  - name: gram-map
+    version: 0.1.0
+    src: htmlwidgets/lib/gram
+    stylesheet: gram-map.css

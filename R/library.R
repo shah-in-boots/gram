@@ -348,7 +348,7 @@ gm_bundle_is_current <- function(bundle) {
     return(FALSE)
   }
   version <- jsonlite::read_json(manifest)$format_version
-  utils::compareVersion(as.character(version %||% "0"), "0.3.2") >= 0
+  utils::compareVersion(as.character(version %||% "0"), "0.3.3") >= 0
 }
 
 #' Open what one mapping point was recorded on

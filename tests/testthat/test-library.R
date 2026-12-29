@@ -167,7 +167,6 @@ test_that("an ambiguous or poor match is described as one", {
 })
 
 test_that("a map is drawn with its points selectable", {
-  skip_if_not_installed("plotly")
   map <- list(map_id = "m", shell = list(
     vertices = rbind(c(0, 0, 0), c(10, 0, 0), c(0, 10, 0), c(0, 0, 10)),
     faces = rbind(c(1, 2, 3), c(1, 2, 4), c(1, 3, 4), c(2, 3, 4)),
@@ -176,11 +175,16 @@ test_that("a map is drawn with its points selectable", {
                         x = c(10, 0), y = c(0, 10), z = 0, nearest_vertex = 2:3),
     lesions = NULL
   ))
-  traces <- plotly::plotly_build(plot_map(map, selected = "b"))$x$data
-  names <- vapply(traces, function(t) t$name %||% "", "")
-  expect_true(all(c("Mapping points", "Selected") %in% names))
-  expect_equal(as.character(traces[[match("Mapping points", names)]]$customdata), c("a", "b"))
-  expect_equal(gm_map_ramp(c(0.2, NA, 3), c(0.5, 1.5)), c("#D7191C", gm_map_blank, "#7B3294"))
+  drawn <- plot_map(map, selected = "b")$x
+  expect_equal(unclass(drawn$points$id), c("a", "b"))
+  expect_equal(drawn$selected, "b")
+  # three numbers per vertex, and corners counted from zero
+  expect_equal(unclass(drawn$vertices)[4:6], c(10, 0, 0))
+  expect_equal(unclass(drawn$faces)[1:3], 0:2)
+  expect_equal(unclass(drawn$values), c(0.2, 1, NA, 3))
+  expect_equal(unclass(drawn$limits), c(0.5, 1.5))
+  # points sit a little off the wall, away from the middle
+  expect_gt(drawn$points$at[[1L]], 10)
   expect_error(plot_map(map, limits = c(2, 1)), "increasing")
 })
 
@@ -276,31 +280,23 @@ test_that("a zipped mapping export is listed until it is unpacked", {
   expect_equal(nrow(find_studies(dir)), 0L)
 })
 
-test_that("the app sends a map once and can address its parts", {
-  skip_if_not_installed("plotly")
-  map <- list(map_id = "m", shell = list(
-    vertices = rbind(c(0, 0, 0), c(10, 0, 0), c(0, 10, 0), c(0, 0, 10)),
-    faces = rbind(c(1, 2, 3), c(1, 2, 4)),
-    fields = data.frame(bipolar_voltage = c(0.2, 1, 2, NA)),
-    points = data.frame(point_id = c("a", "b"), vendor_point_id = 1:2,
-                        x = c(10, 0), y = c(0, 10), z = 0),
-    lesions = data.frame(x = 1, y = 1, z = 1)
-  ))
-  widget <- gm_map_widget(plot_map(map, lesions = FALSE))
-  expect_equal(
-    gm_map_traces(widget),
-    c(surface = 0L, points = 1L, rejected = 2L, lesions = 3L, selected = 4L,
-      scale = 5L)
-  )
-  # with nothing chosen the mark is there, ready, but not shown
-  expect_false(widget$x$data[[5]]$visible)
-  expect_false(widget$x$data[[4]]$visible)
-  expect_false(widget$x$data[[3]]$visible)
-  expect_null(widget$x$attrs)
-  # the mark moves to exactly where the point is drawn
-  mark <- gm_map_mark(map, "b")
-  expect_equal(mark$y, widget$x$data[[2]]$y[[2]])
-  expect_null(gm_map_mark(map, "zz"))
+test_that("only what changed is sent to a drawn map", {
+  state <- list(field = "lat", limits = NULL, point = "a", lesions = TRUE,
+                accepted = c(TRUE, TRUE), rejected = FALSE, values = c(1, 2, 3),
+                labels = list())
+  expect_length(gm_map_patch(state, state), 0L)
+  expect_equal(gm_map_patch(state, replace(state, "point", "b")), list(selected = "b"))
+  # no point at all is sent as such, not left out
+  expect_true("selected" %in% names(gm_map_patch(state, replace(state, "point", list(NULL)))))
+  # new limits do not send the values again
+  narrow <- gm_map_patch(state, replace(state, "limits", list(c(1, 2))))
+  expect_setequal(names(narrow), c("limits", "title"))
+  named <- replace(state, "labels", list(list(list(
+    label_id = "l1", name = "Apex", kind = "spot", vertices = 3L
+  ))))
+  sent <- gm_map_patch(state, named)$labels[[1L]]
+  expect_equal(sent$name, "Apex")
+  expect_equal(unclass(sent$vertices), 2L)
 })
 
 test_that("the sliders start from the vendor's map and recolour it when moved", {

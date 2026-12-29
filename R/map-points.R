@@ -31,7 +31,8 @@ gm_map_fields <- function(shell) {
   own <- intersect(names(gm_map_labels), names(shell$points))
   own <- own[vapply(own, function(name) any(is.finite(shell$points[[name]])), NA)]
   drawn <- names(shell$fields)
-  c(intersect(drawn, own), setdiff(own, drawn), setdiff(drawn, own))
+  # the usual ones first, whatever order the export had them in
+  c(own, setdiff(drawn, own))
 }
 
 # The values that colour the shell, and whose they are. The point values are

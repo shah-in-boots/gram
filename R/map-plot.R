@@ -1,5 +1,6 @@
-# The mapped surface in 3D. Plotly draws it: it is already an optional gram
-# dependency, needs no network, and its click events carry a point's identity.
+# The mapped surface in 3D. A widget of gram's own draws it, on three.js, which
+# comes with the package. The browser does the turning, the cutting away and the
+# colouring; R sends the shell once and after that only what changed.
 
 # Red to purple, in the order both CARTO and EnSite use: red is low voltage or
 # early activation, purple is high voltage or late activation
@@ -34,16 +35,6 @@ gm_map_limits <- function(field, values) {
   if (limits[[1L]] == limits[[2L]]) limits + c(-0.5, 0.5) else signif(limits, 3)
 }
 
-gm_map_ramp <- function(values, limits) {
-  share <- (values - limits[[1L]]) / (limits[[2L]] - limits[[1L]])
-  share <- pmin(pmax(share, 0), 1)
-  colors <- rep(gm_map_blank, length(values))
-  known <- is.finite(share)
-  rgb <- grDevices::colorRamp(gm_map_colors)(share[known])
-  colors[known] <- grDevices::rgb(rgb, maxColorValue = 255)
-  colors
-}
-
 # Mapping points sit on the wall, where half of each marker sinks into it. They
 # are drawn a little outside instead, away from the middle of the chamber.
 gm_lift <- function(positions, vertices, share = 0.02) {
@@ -53,37 +44,8 @@ gm_lift <- function(positions, vertices, share = 0.02) {
   sweep(out * (1 + reach / pmax(sqrt(rowSums(out^2)), reach)), 2, middle, `+`)
 }
 
-# Where the mark of a selected point goes, on the lifted position
-gm_map_mark <- function(map, selected) {
-  points <- map$shell$points
-  at <- if (is.null(selected)) integer() else which(points$point_id == selected)
-  if (length(at) != 1L) {
-    return(NULL)
-  }
-  as.list(gm_lift(points[at, c("x", "y", "z")], map$shell$vertices)[1L, ])
-}
-
 gm_map_title <- function(field) {
   if (field %in% names(gm_map_labels)) gm_map_labels[[field]] else field
-}
-
-# The drawn map as the app sends it. A plotly widget carries its data twice,
-# once as given and once as built, and reports every hover and every turn of the
-# map back to R. The browser needs the data once, and gram listens to clicks.
-gm_map_widget <- function(plot) {
-  plot <- plotly::plotly_build(plot)
-  plot$x[c("attrs", "cur_data", "visdat")] <- NULL
-  plot$x$shinyEvents <- I("plotly_click")
-  plot
-}
-
-# Which trace is which, counted from zero as plotly does. The app changes these
-# in place: sending a whole map again for every click is what makes one slow.
-gm_map_traces <- function(widget) {
-  stats::setNames(
-    seq_along(widget$x$data) - 1L,
-    vapply(widget$x$data, function(trace) trace$meta[[1L]], "")
-  )
 }
 
 # Every mapping point as it is drawn: lifted off the wall, with its hover text
@@ -97,23 +59,54 @@ gm_map_dots <- function(shell) {
   described <- paste0("Point ", points$vendor_point_id)
   for (name in intersect(names(gm_map_labels), names(points))) {
     described <- paste0(
-      described, "<br>", gm_map_labels[[name]], ": ",
+      described, "\n", gm_map_labels[[name]], ": ",
       ifelse(is.na(points[[name]]), "none", signif(points[[name]], 3))
     )
   }
   if ("label" %in% names(points)) {
-    described <- paste0(described, "<br>", ifelse(is.na(points$label), "", points$label))
+    described <- paste0(described, ifelse(is.na(points$label), "", paste0("\n", points$label)))
   }
   points$described <- described
   points
 }
 
+# What the browser needs, in the shapes it needs. Vectors are marked with I(),
+# or one of length one would arrive as a bare number.
+gm_map_colored <- function(field, values, limits = NULL) {
+  known <- length(field) == 1L && !is.na(field)
+  if (!known) field <- NULL
+  list(
+    # four digits are more than a colour can show, and half the message
+    values = I(signif(as.numeric(values), 4)),
+    limits = I(limits %||% gm_map_limits(field, values)),
+    title = if (known) gm_map_title(field) else ""
+  )
+}
+gm_map_labelled <- function(labels) {
+  lapply(unname(labels), function(label) {
+    rows <- label$vertices[!is.na(label$vertices)]
+    # javascript counts from zero
+    list(id = label$label_id, name = label$name, kind = label$kind,
+         vertices = I(rows - 1L))
+  })
+}
+gm_flat <- function(positions) {
+  I(round(as.vector(t(unname(as.matrix(positions)))), 3))
+}
+
 #' Draw an electroanatomical map
 #'
+#' Drag to turn the map, scroll to zoom, and drag with the right button to move
+#' it. The buttons look at it from the usual directions. "Cut away" takes off
+#' the side facing the reader, to look inside, and "See through" makes the shell
+#' transparent. "Save picture" writes what is shown to a PNG file. The browser's
+#' graphics hardware does all of this; nothing is computed in R meanwhile.
+#'
 #' Mapping points and ablation points are drawn slightly outside the surface so
-#' that they stay visible. Drag to turn the map freely, scroll to zoom, and drag
-#' with the right button to move it. The browser's graphics hardware does that
-#' on its own; nothing is computed in R while the map is being handled.
+#' that they stay visible.
+#'
+#' The directions take the patient's left as x, the head as y and the front as
+#' z, which is how CARTO and EnSite export a map.
 #'
 #' @param map A map from [open_map()].
 #' @param field Which value colours the surface, such as `"bipolar_voltage"` or
@@ -132,9 +125,11 @@ gm_map_dots <- function(shell) {
 #'   [MESH::mesh_accept_points()] gives. Rejected points are drawn grey, or not
 #'   at all. Defaults to all of them accepted.
 #' @param rejected Whether to draw rejected points.
-#' @param source Plotly source name, for reading clicks in Shiny. A click on a
-#'   mapping point carries its `point_id` as `customdata`.
-#' @return A plotly widget.
+#' @param labels Named parts of the heart, as [MESH::mesh_labels()] gives them.
+#'   Defaults to those the map was opened with.
+#' @param width,height Size of the widget, any CSS size.
+#' @return An htmlwidget. In Shiny, a click on a mapping point sets the input
+#'   `<id>_point` to its `point_id`.
 #' @family map
 #' @export
 plot_map <- function(map,
@@ -146,10 +141,9 @@ plot_map <- function(map,
                      rejected = FALSE,
                      colors = c("points", "vendor"),
                      reach = NULL,
-                     source = "gram-map") {
-  if (!requireNamespace("plotly", quietly = TRUE)) {
-    stop("plot_map() needs the plotly package", call. = FALSE)
-  }
+                     labels = map$shell$labels,
+                     width = NULL,
+                     height = NULL) {
   shell <- map$shell
   colors <- match.arg(colors)
   field <- field %||% gm_map_fields(shell)[1L]
@@ -161,123 +155,74 @@ plot_map <- function(map,
   } else {
     gm_map_values(shell, field, accepted, colors == "vendor", reach)$values
   }
-  limits <- limits %||% gm_map_limits(field, values)
+  colored <- gm_map_colored(field, values, limits)
+  limits <- unclass(colored$limits)
   if (!is.numeric(limits) || length(limits) != 2L || any(!is.finite(limits)) ||
         limits[[1L]] >= limits[[2L]]) {
     stop("`limits` must be two increasing numbers", call. = FALSE)
   }
 
-  plot <- plotly::plot_ly(source = source)
-  plot <- plotly::add_trace(
-    plot,
-    type = "mesh3d", meta = "surface",
-    x = shell$vertices[, 1], y = shell$vertices[, 2], z = shell$vertices[, 3],
-    # plotly counts vertices from zero
-    i = shell$faces[, 1] - 1, j = shell$faces[, 2] - 1, k = shell$faces[, 3] - 1,
-    vertexcolor = gm_map_ramp(values, limits),
-    lighting = list(ambient = 0.65, diffuse = 0.6, specular = 0.08, roughness = 0.9),
-    flatshading = FALSE,
-    hoverinfo = "skip",
-    showlegend = FALSE
-  )
-
   axes <- c("x", "y", "z")
   points <- gm_map_dots(shell)
-  accepted <- accepted %||% rep(TRUE, nrow(points))
-  if (nrow(points) > 0L) {
-    draw <- function(plot, which, meta, name, color, visible, share) {
-      dots <- points[which, ]
-      # plotly drops a trace without points, and the app needs it to be there
-      if (!nrow(dots)) {
-        dots <- points[1L, ]
-        visible <- FALSE
-      }
-      plotly::add_trace(
-        plot,
-        type = "scatter3d", mode = "markers", meta = meta, visible = visible,
-        x = dots$x, y = dots$y, z = dots$z,
-        customdata = dots$point_id, text = dots$described, hoverinfo = "text",
-        marker = list(
-          # thousands of points at full size would hide the surface
-          size = share * if (nrow(points) > 1500) 2 else 4.5,
-          color = color, line = list(color = "#2a2520", width = 1)
+  burned <- if (NROW(shell$lesions)) {
+    gm_lift(shell$lesions[axes], shell$vertices)
+  } else {
+    matrix(numeric(), 0L, 3L)
+  }
+  rgb <- function(color) as.vector(grDevices::col2rgb(color))
+  htmlwidgets::createWidget(
+    "gram_map",
+    c(
+      list(
+        map_id = map$map_id,
+        vertices = gm_flat(shell$vertices),
+        faces = I(as.integer(t(shell$faces)) - 1L),
+        ramp = lapply(gm_map_colors, rgb),
+        blank = rgb(gm_map_blank),
+        points = list(
+          id = I(as.character(points$point_id)),
+          text = I(as.character(points$described)),
+          at = gm_flat(points[axes]),
+          accepted = I(accepted %||% rep(TRUE, nrow(points)))
         ),
-        name = name
-      )
-    }
-    plot <- draw(plot, accepted, "points", "Mapping points", "#ffffff", TRUE, 1)
-    plot <- draw(plot, !accepted, "rejected", "Rejected points", "#8d867b",
-                 isTRUE(rejected), 0.8)
-  }
-  if (!is.null(shell$lesions) && nrow(shell$lesions) > 0L) {
-    burned <- gm_lift(shell$lesions[axes], shell$vertices)
-    plot <- plotly::add_trace(
-      plot,
-      type = "scatter3d", mode = "markers", meta = "lesions",
-      visible = isTRUE(lesions),
-      x = burned[, 1], y = burned[, 2], z = burned[, 3],
-      hoverinfo = "name",
-      marker = list(size = 5.5, color = "#7a1f1f", opacity = 0.9),
-      name = "Ablation"
-    )
-  }
-  if (nrow(points) > 0L) {
-    mark <- gm_map_mark(map, selected)
-    plot <- plotly::add_trace(
-      plot,
-      type = "scatter3d", mode = "markers", meta = "selected",
-      visible = !is.null(mark),
-      x = mark$x %||% points$x[[1L]], y = mark$y %||% points$y[[1L]],
-      z = mark$z %||% points$z[[1L]],
-      hoverinfo = "skip",
-      marker = list(size = 13, color = "#111111", symbol = "circle-open",
-                    line = list(color = "#111111", width = 4)),
-      name = "Selected"
-    )
-  }
-  if (!is.null(field)) {
-    # vertex colours have no colour bar of their own; an unseen point carries it
-    steps <- seq(0, 1, length.out = length(gm_map_colors))
-    plot <- plotly::add_trace(
-      plot,
-      type = "scatter3d", mode = "markers", meta = "scale",
-      x = shell$vertices[1, 1], y = shell$vertices[1, 2], z = shell$vertices[1, 3],
-      hoverinfo = "skip", showlegend = FALSE,
-      marker = list(
-        size = 0.01, opacity = 0, color = limits[[1L]],
-        cmin = limits[[1L]], cmax = limits[[2L]], showscale = TRUE,
-        colorscale = lapply(seq_along(steps), function(i) {
-          list(steps[[i]], gm_map_colors[[i]])
-        }),
-        colorbar = list(
-          title = list(text = gm_map_title(field), side = "right"),
-          len = 0.7, thickness = 14
-        )
-      )
-    )
-  }
-
-  # true proportions, as large as the frame allows
-  size <- apply(shell$vertices, 2, function(v) diff(range(v)))
-  size <- as.list(1.6 * size / max(size))
-  names(size) <- axes
-  hidden <- list(visible = FALSE, showspikes = FALSE)
-  plot <- plotly::layout(
-    plot,
-    scene = list(
-      xaxis = hidden, yaxis = hidden, zaxis = hidden,
-      aspectmode = "manual", aspectratio = size,
-      # free rotation; the default keeps one axis upright
-      dragmode = "orbit",
-      camera = list(projection = list(type = "orthographic"))
+        rejected = isTRUE(rejected),
+        lesions = gm_flat(burned),
+        show_lesions = isTRUE(lesions),
+        labels = gm_map_labelled(labels),
+        selected = selected
+      ),
+      colored
     ),
-    # keep the reader's view when the colours or the selection change
-    uirevision = map$map_id,
-    margin = list(l = 0, r = 0, t = 0, b = 0),
-    paper_bgcolor = "rgba(0,0,0,0)",
-    modebar = list(bgcolor = "rgba(0,0,0,0)", color = "#8d867b",
-                   activecolor = "#2a2520"),
-    legend = list(orientation = "h", x = 0, y = 0)
+    width = width, height = height, package = "gram",
+    sizingPolicy = htmlwidgets::sizingPolicy(
+      defaultWidth = "100%", defaultHeight = 560, padding = 0,
+      browser.fill = TRUE
+    )
   )
-  plotly::config(plot, displaylogo = FALSE, scrollZoom = TRUE)
+}
+
+gm_map_output <- function(id, height = "560px") {
+  htmlwidgets::shinyWidgetOutput(id, "gram_map", "100%", height, package = "gram")
+}
+gm_render_map <- function(expr, env = parent.frame()) {
+  htmlwidgets::shinyRenderWidget(
+    substitute(expr), gm_map_output, env, quoted = TRUE
+  )
+}
+
+# What has to be sent to take the drawn map from one state to another
+gm_map_patch <- function(from, to) {
+  changed <- function(...) !identical(from[c(...)], to[c(...)])
+  patch <- list()
+  if (changed("point")) patch["selected"] <- list(to$point)
+  if (changed("lesions")) patch$show_lesions <- to$lesions
+  if (changed("accepted")) patch$accepted <- I(to$accepted)
+  if (changed("rejected")) patch$rejected <- to$rejected
+  if (changed("labels")) patch$labels <- gm_map_labelled(to$labels)
+  if (changed("field", "limits", "values") && !is.null(to$values)) {
+    colored <- gm_map_colored(to$field, to$values, to$limits)
+    if (!changed("values")) colored$values <- NULL
+    patch <- c(patch, colored)
+  }
+  patch
 }

@@ -38,7 +38,7 @@ test_that("the signal check names flat and lossy channels", {
 
 test_that("the app is built and its server starts with nothing open", {
   skip_if_not_installed("bslib")
-  skip_if_not_installed("plotly")
+  skip_if_not_installed("MESH")
   app <- gram_app(withr::local_tempdir(), cache_dir = withr::local_tempdir())
   expect_s3_class(app, "shiny.appobj")
   shiny::testServer(app, {

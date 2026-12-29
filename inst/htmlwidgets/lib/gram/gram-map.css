@@ -1,0 +1,31 @@
+.gram-map { position: relative; overflow: hidden; min-height: 320px; }
+.gram-map canvas { position: absolute; inset: 0; display: block; }
+.gram-map canvas.gram-map-over { pointer-events: none; }
+.gram-map-tools {
+  position: absolute; left: 8px; right: 8px; top: 6px; z-index: 2;
+  display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center;
+  pointer-events: none; font-size: 12px;
+}
+.gram-map-tools > * { pointer-events: auto; }
+.gram-map-tools button {
+  border: 1px solid #cfc8bc; background: rgba(255, 255, 255, .85);
+  color: #2a2520; border-radius: 4px; padding: 2px 7px; font: inherit;
+  cursor: pointer;
+}
+.gram-map-tools button:hover { background: #fff; border-color: #8d867b; }
+.gram-map-tools label {
+  display: inline-flex; align-items: center; gap: 5px; margin: 0;
+  color: #2a2520; background: rgba(255, 255, 255, .7); border-radius: 4px;
+  padding: 2px 6px;
+}
+.gram-map-tools input[type=range] { width: 84px; }
+.gram-map-tip {
+  position: absolute; z-index: 3; pointer-events: none; display: none;
+  background: #2a2520; color: #fff; font-size: 12px; line-height: 1.35;
+  border-radius: 4px; padding: 4px 8px; white-space: pre-line; max-width: 260px;
+}
+.gram-map-hint {
+  position: absolute; left: 8px; bottom: 6px; z-index: 2; font-size: 12px;
+  color: #2a2520; background: rgba(255, 255, 255, .85); border-radius: 4px;
+  padding: 2px 8px; display: none;
+}

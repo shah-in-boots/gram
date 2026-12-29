@@ -41,7 +41,7 @@ gm_app_theme <- function() {
 gram_app <- function(data_dir = "~/data",
                      cache_dir = tools::R_user_dir("gram", "cache"),
                      ...) {
-  for (package in c("shiny", "bslib", "plotly")) {
+  for (package in c("shiny", "bslib")) {
     if (!requireNamespace(package, quietly = TRUE)) {
       stop("gram_app() needs the ", package, " package", call. = FALSE)
     }
@@ -81,6 +81,10 @@ gm_app_css <- "
 .gram-uplot-panels .gram-row { margin-bottom: 0; }
 .gram-bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .gram-bar .form-group { margin-bottom: 0; }
+.gram-labels { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }
+.gram-label { border: 1px solid #cfc8bc; border-radius: 4px; padding: 0 .1rem 0 .5rem; font-size: .9rem; }
+.gram-label small { color: #6b6660; }
+.gram-label button { border: 0; background: none; color: #6b6660; }
 .gram-note { color: #6b6660; font-size: .9rem; }
 .gram-empty { padding: 3rem 1rem; text-align: center; color: #6b6660; }
 .gram-verdict { font-size: 1.05rem; }
@@ -514,7 +518,27 @@ mapUI <- function(id) {
             )
           ),
           shiny::uiOutput(ns("used")),
-          plotly::plotlyOutput(ns("surface"), height = "520px")
+          gm_map_output(ns("surface")),
+          shiny::div(
+            class = "gram-bar",
+            shiny::radioButtons(
+              ns("mark"), NULL, inline = TRUE,
+              c(`Turn the map` = "look", `Name a spot` = "spot",
+                `Name a ring` = "ring", `Name a region` = "region")
+            ),
+            shiny::conditionalPanel(
+              "input.mark != 'look'", ns = ns, class = "gram-bar",
+              shiny::selectizeInput(
+                ns("label_name"), NULL, c(list(""), gm_label_names()),
+                width = "17rem",
+                options = list(create = TRUE, placeholder = "Choose or type a name")
+              ),
+              shiny::actionButton(ns("label_save"), "Save label",
+                                  class = "btn-sm btn-primary"),
+              shiny::actionButton(ns("label_clear"), "Start over", class = "btn-sm")
+            )
+          ),
+          shiny::uiOutput(ns("labels"))
         ),
         bslib::card(
           full_screen = TRUE,
@@ -540,61 +564,41 @@ mapUI <- function(id) {
   )
 }
 
-# Change the drawn surface from one state to another, touching only the traces
-# that differ
-gm_update_surface <- function(session, map, traces, from, to) {
-  proxy <- plotly::plotlyProxy("surface", session, deferUntilFlush = FALSE)
-  restyle <- function(trace, ...) {
-    if (trace %in% names(traces)) {
-      plotly::plotlyProxyInvoke(proxy, "restyle", list(...), list(traces[[trace]]))
-    }
-  }
-  if (!identical(from$point, to$point)) {
-    mark <- gm_map_mark(map, to$point)
-    if (is.null(mark)) {
-      restyle("selected", visible = FALSE)
-    } else {
-      # a restyle takes one entry per trace, so each value is a list in a list
-      restyle("selected", visible = TRUE, x = list(list(mark$x)),
-              y = list(list(mark$y)), z = list(list(mark$z)))
-    }
-  }
-  if (!identical(from$lesions, to$lesions)) {
-    restyle("lesions", visible = to$lesions)
-  }
-  if (!identical(from$accepted, to$accepted)) {
-    dots <- gm_map_dots(map$shell)
-    place <- function(trace, which, visible) {
-      dots <- dots[which, ]
-      if (!nrow(dots)) {
-        restyle(trace, visible = FALSE)
-        return()
-      }
-      restyle(trace, visible = visible, x = list(I(dots$x)), y = list(I(dots$y)),
-              z = list(I(dots$z)), text = list(I(dots$described)),
-              customdata = list(I(dots$point_id)))
-    }
-    place("points", to$accepted, TRUE)
-    place("rejected", !to$accepted, to$rejected)
-  } else if (!identical(from$rejected, to$rejected)) {
-    restyle("rejected", visible = to$rejected && !all(to$accepted))
-  }
-  colors <- c("field", "limits", "values")
-  recolour <- !identical(from[colors], to[colors])
-  if (recolour && length(to$field) == 1L && !is.na(to$field)) {
-    values <- to$values
-    limits <- to$limits %||% gm_map_limits(to$field, values)
-    restyle("surface", vertexcolor = list(gm_map_ramp(values, limits)))
-    restyle("scale", marker.cmin = limits[[1L]], marker.cmax = limits[[2L]],
-            marker.colorbar.title.text = gm_map_title(to$field))
-  }
+# Maps are optional, and the app opens without them
+gm_label_names <- function() {
+  if (requireNamespace("MESH", quietly = TRUE)) MESH::mesh_label_names()
+}
+
+# Every label with its size and a way to remove it
+gm_label_list <- function(labels, input) {
+  shiny::div(
+    class = "gram-labels",
+    lapply(labels, function(label) {
+      size <- switch(
+        label$kind,
+        ring = paste0(" ", round(label$size), " mm around"),
+        region = paste0(" ", format(signif(label$size / 100, 2)), " cm\u00b2"),
+        ""
+      )
+      shiny::span(
+        class = "gram-label", label$name, shiny::tags$small(size),
+        shiny::tags$button(
+          type = "button", title = paste("Remove", label$name),
+          `aria-label` = paste("Remove", label$name), "\u00d7",
+          onclick = sprintf(
+            "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
+            input, label$label_id
+          )
+        )
+      )
+    })
+  )
 }
 
 mapServer <- function(id, map, choose_map, present, go) {
   shiny::moduleServer(id, function(input, output, session) {
     output$ready <- shiny::reactive(!is.null(map()))
     shiny::outputOptions(output, "ready", suspendWhenHidden = FALSE)
-    source <- session$ns("surface")
     point <- shiny::reactiveVal(NULL)
 
     output$maps <- shiny::renderUI({
@@ -644,14 +648,9 @@ mapServer <- function(id, map, choose_map, present, go) {
     }
     shiny::observeEvent(input$previous, step(-1L))
     shiny::observeEvent(input$next_point, step(1L))
-    clicked <- shiny::reactive({
-      # plotly warns about clicks on a map that has not been drawn yet
-      shiny::req(surface_drawn())
-      plotly::event_data("plotly_click", source = source, priority = "event")
-    })
-    shiny::observeEvent(clicked(), {
-      id <- as.character(unlist(clicked()$customdata))
-      if (length(id) == 1L && id %in% map()$shell$points$point_id) point(id)
+    shiny::observeEvent(input$surface_point, {
+      id <- input$surface_point
+      if (id %in% map()$shell$points$point_id) point(id)
     })
 
     # Which points count. The sliders are moved by a new map too, so the
@@ -738,6 +737,76 @@ mapServer <- function(id, map, choose_map, present, go) {
     shiny::observeEvent(input$accept, decide("accept"))
     shiny::observeEvent(input$reject, decide("reject"))
     shiny::observeEvent(input$undecide, decide("clear"))
+
+    # Labels are saved at once too, and held beside the open map
+    labels <- shiny::reactiveVal(list())
+    # the places clicked or drawn so far, as the browser reports them
+    draft <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(map(), {
+      labels(map()$shell$labels %||% list())
+      draft(NULL)
+      shiny::updateRadioButtons(session, "mark", selected = "look")
+    }, priority = 2)
+    set_mark <- function(kind) {
+      draft(NULL)
+      send_map(list(mode = kind))
+    }
+    send_map <- function(patch) {
+      session$sendCustomMessage("gram-map", list(
+        id = session$ns("surface"), map_id = map()$map_id, patch = patch
+      ))
+    }
+    shiny::observeEvent(input$mark, {
+      shiny::req(map())
+      set_mark(input$mark)
+    }, ignoreInit = TRUE)
+    shiny::observeEvent(input$label_clear, set_mark(input$mark))
+    shiny::observeEvent(input$surface_draft, draft(input$surface_draft))
+    change_labels <- function(change) {
+      tryCatch({
+        change(map()$mesh, map()$map_id)
+        labels(MESH::mesh_labels(map()$mesh, map()$map_id))
+        TRUE
+      }, error = function(e) {
+        shiny::showNotification(paste("Not saved:", conditionMessage(e)),
+                                type = "error", duration = 12)
+        FALSE
+      })
+    }
+    shiny::observeEvent(input$label_save, {
+      shiny::req(map())
+      places <- as.integer(unlist(draft()$vertices)) + 1L
+      if (!identical(draft()$kind, input$mark)) places <- integer()
+      least <- if (input$mark == "spot") 1L else 3L
+      missing <- c(
+        if (length(places) < least) {
+          c(spot = "Click the place on the map first.",
+            ring = "Click at least three places around the ring first.",
+            region = "Draw around the region on the map first.")[[input$mark]]
+        },
+        if (!nzchar(trimws(input$label_name))) "Give it a name."
+      )
+      if (length(missing)) {
+        shiny::showNotification(paste(missing, collapse = " "), type = "warning")
+        return()
+      }
+      saved <- change_labels(function(mesh, map_id) {
+        MESH::mesh_label(mesh, input$label_name, input$mark, places, map_id)
+      })
+      if (saved) {
+        shiny::updateSelectizeInput(session, "label_name", selected = "")
+        set_mark(input$mark)
+      }
+    })
+    shiny::observeEvent(input$label_remove, {
+      shiny::req(input$label_remove %in% vapply(labels(), `[[`, "", "label_id"))
+      change_labels(function(mesh, map_id) {
+        MESH::mesh_unlabel(mesh, input$label_remove, map_id)
+      })
+    })
+    output$labels <- shiny::renderUI({
+      if (length(labels())) gm_label_list(labels(), session$ns("label_remove"))
+    })
     current_shell <- shiny::reactive({
       shell <- map()$shell
       # just after a new map opens, the decisions may still be the last one's
@@ -764,31 +833,30 @@ mapServer <- function(id, map, choose_map, present, go) {
       list(field = field_shown(), limits = limits, point = point(),
            lesions = isTRUE(input$lesions), accepted = choice()$accepted,
            rejected = isTRUE(input$rejected), values = choice()$values,
-           vendor = isTRUE(choice()$vendor), reach = setting()$reach)
+           vendor = isTRUE(choice()$vendor), reach = setting()$reach,
+           labels = labels())
     })
     # The map is sent once. After that only what changed is, so turning it
     # stays smooth and choosing a point does not send thousands again.
     sent <- new.env(parent = emptyenv())
-    output$surface <- plotly::renderPlotly({
+    output$surface <- gm_render_map({
       shiny::req(map())
       want <- shiny::isolate(shown())
       shiny::isolate(surface_drawn(FALSE))
       session$onFlushed(function() surface_drawn(TRUE))
-      plot <- plot_map(
+      sent$state <- want
+      plot_map(
         map(), field = want$field, limits = want$limits, selected = want$point,
         lesions = want$lesions, accepted = want$accepted,
-        rejected = want$rejected, reach = want$reach,
-        colors = if (want$vendor) "vendor" else "points", source = source
+        rejected = want$rejected, reach = want$reach, labels = want$labels,
+        colors = if (want$vendor) "vendor" else "points"
       )
-      sent$state <- want
-      plot <- gm_map_widget(plot)
-      sent$traces <- gm_map_traces(plot)
-      plot
     })
     shiny::observe({
       shiny::req(surface_drawn(), map())
       want <- shown()
-      gm_update_surface(session, map(), sent$traces, sent$state, want)
+      patch <- gm_map_patch(sent$state, want)
+      if (length(patch)) send_map(patch)
       sent$state <- want
     })
 

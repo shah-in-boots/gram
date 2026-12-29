@@ -14,7 +14,9 @@ plot_map(
   rejected = FALSE,
   colors = c("points", "vendor"),
   reach = NULL,
-  source = "gram-map"
+  labels = map$shell$labels,
+  width = NULL,
+  height = NULL
 )
 }
 \arguments{
@@ -44,16 +46,27 @@ A value the points do not have is always the vendor's.}
 \item{reach}{How far from a point, in mm, the surface is still coloured from
 it. Defaults to the distance the map was made with, or 10 mm.}
 
-\item{source}{Plotly source name, for reading clicks in Shiny. A click on a
-mapping point carries its \code{point_id} as \code{customdata}.}
+\item{labels}{Named parts of the heart, as \code{\link[MESH:mesh_labels]{MESH::mesh_labels()}} gives them.
+Defaults to those the map was opened with.}
+
+\item{width, height}{Size of the widget, any CSS size.}
 }
 \value{
-A plotly widget.
+An htmlwidget. In Shiny, a click on a mapping point sets the input
+\verb{<id>_point} to its \code{point_id}.
 }
 \description{
+Drag to turn the map, scroll to zoom, and drag with the right button to move
+it. The buttons look at it from the usual directions. "Cut away" takes off
+the side facing the reader, to look inside, and "See through" makes the shell
+transparent. "Save picture" writes what is shown to a PNG file. The browser's
+graphics hardware does all of this; nothing is computed in R meanwhile.
+}
+\details{
 Mapping points and ablation points are drawn slightly outside the surface so
-that they stay visible. Drag to turn the map freely, scroll to zoom, and drag
-with the right button to move it. The browser's graphics hardware does that
-on its own; nothing is computed in R while the map is being handled.
+that they stay visible.
+
+The directions take the patient's left as x, the head as y and the front as
+z, which is how CARTO and EnSite export a map.
 }
 \concept{map}
