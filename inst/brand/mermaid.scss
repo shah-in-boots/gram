@@ -72,3 +72,18 @@ svg.mermaid-js .node.planned text {
   color: var(--mermaid-planned-text) !important;
   fill: var(--mermaid-planned-text) !important;
 }
+
+// A `subgraph` is a box that holds other boxes: pale, with a quiet border, so
+// the boxes inside it stand out.
+svg.mermaid-js .cluster rect {
+  fill: #{$brand-light} !important;
+  fill-opacity: 0.45 !important;
+  stroke: #{$brand-medium-dark} !important;
+}
+
+svg.mermaid-js .cluster-label,
+svg.mermaid-js .cluster-label .nodeLabel,
+svg.mermaid-js .cluster-label text {
+  color: #{$brand-darkest} !important;
+  fill: #{$brand-darkest} !important;
+}

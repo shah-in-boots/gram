@@ -1,0 +1,167 @@
+---
+title: "Blueprint"
+vignette: >
+  %\VignetteIndexEntry{Blueprint}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+brand: "../inst/brand/_brand.yml"
+format:
+  html:
+    theme:
+      - brand
+      - ../inst/brand/colors.scss
+      - ../inst/brand/mermaid.scss
+execute:
+  echo: false
+
+# The design. Both pictures on this page are drawn from this list.
+#
+#   does     one line on what the box is for
+#   needs    the box, or boxes, it takes from: one name, or [several, names]
+#   inside   smaller boxes, written the same way
+#
+# A name on its own is enough to start a box. Put a line in quotes if it has a
+# colon in it.
+design:
+
+  Signal data:
+    does: Recordings of an EP study, read by EGM.
+
+  Mapping data:
+    does: Maps of a case, read by MESH.
+
+  Workspace:
+    does: Holds the signals and maps that are open in gram.
+    inside:
+      open_study():
+        does: Brings in the signals of one EP study.
+        needs: Signal data
+      open_map():
+        does: Brings in one mapping case.
+        needs: Mapping data
+
+  Visualize:
+    does: Draws what the workspace holds.
+    inside:
+      Signal view:
+        does: Draws a window of signals.
+        needs: open_study()
+      Map view:
+        does: Draws a map in 3D.
+        needs: open_map()
+
+  Harness:
+    does: The window where the user moves through it all.
+    inside:
+      Move through time:
+        does: Scrolls and zooms the signals.
+        needs: Signal view
+      Move around the map:
+        does: Turns the map and picks points.
+        needs: Map view
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+design <- rmarkdown::metadata$design
+
+# Every box in one flat list. `top` is the outermost box that each one sits in.
+flatten <- function(boxes, top = NULL) {
+  out <- list()
+  for (name in names(boxes)) {
+    box <- boxes[[name]]
+    home <- if (is.null(top)) name else top
+    out <- c(
+      out,
+      list(list(name = name, top = home, needs = unlist(box$needs), fields = names(box))),
+      flatten(box$inside, home)
+    )
+  }
+  out
+}
+boxes <- flatten(design)
+names(boxes) <- vapply(boxes, `[[`, "", "name")
+
+# A slip in the list stops the page with a plain message.
+if (anyDuplicated(names(boxes))) {
+  stop("Two boxes share a name: ", names(boxes)[duplicated(names(boxes))][1], call. = FALSE)
+}
+for (box in boxes) {
+  odd <- setdiff(box$fields, c("does", "needs", "inside"))
+  if (length(odd)) stop("'", box$name, "' has an unknown field: ", odd[1], call. = FALSE)
+  lost <- setdiff(box$needs, names(boxes))
+  if (length(lost)) stop("'", box$name, "' needs a box that is not in the list: ", lost[1], call. = FALSE)
+}
+
+# A box named like a function is blue once gram exports it, and orange until then.
+exports <- grep("^export\\(", readLines("../NAMESPACE"), value = TRUE)
+status <- function(name) {
+  if (!endsWith(name, "()")) return("")
+  if (sprintf("export(%s)", sub("()", "", name, fixed = TRUE)) %in% exports) {
+    ":::implemented"
+  } else {
+    ":::planned"
+  }
+}
+
+# Draw the list as a Mermaid diagram. With `open = TRUE`, boxes show what is
+# inside them. Closed boxes take over the arrows of everything inside them, so
+# the two pictures cannot disagree.
+draw <- function(open) {
+  id <- function(name) paste0("box_", match(name, names(boxes)))
+  shape <- function(name, box) {
+    if (open && length(box$inside)) {
+      c(
+        sprintf('subgraph %s["%s"]', id(name), name),
+        unlist(Map(shape, names(box$inside), box$inside)),
+        "end"
+      )
+    } else {
+      label <- paste(c(sprintf("<b>%s</b>", name), box$does), collapse = "<br/>")
+      sprintf('%s["%s"]%s', id(name), gsub('"', "#quot;", label), status(name))
+    }
+  }
+  arrows <- unlist(lapply(boxes, function(box) {
+    from <- box$needs
+    to <- box$name
+    if (!open) {
+      from <- vapply(boxes[from], `[[`, "", "top")
+      to <- box$top
+    }
+    from <- setdiff(from, to)
+    if (length(from)) sprintf("%s --> %s", id(from), id(to))
+  }))
+  cat(
+    "```{mermaid}",
+    "flowchart TB",
+    unlist(Map(shape, names(design), design)),
+    unique(arrows),
+    "```",
+    sep = "\n"
+  )
+}
+```
+
+`{gram}` brings the signals and maps of an EP case into one workspace, draws them, and gives the user a harness to move through them.
+
+## Big picture
+
+An arrow points from a box to the box that uses it.
+
+```{r}
+#| output: asis
+draw(open = FALSE)
+```
+
+## Fine-grained
+
+The same boxes, opened up.
+A function is [blue]{.blue} once gram exports it and [orange]{.orange} until then.
+A box with no function name yet has no color.
+
+```{r}
+#| output: asis
+draw(open = TRUE)
+```
