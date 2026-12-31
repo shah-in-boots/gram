@@ -87,3 +87,9 @@ svg.mermaid-js .cluster-label text {
   color: #{$brand-darkest} !important;
   fill: #{$brand-darkest} !important;
 }
+
+// `:::partial` marks a box whose contents are only partly built.
+svg.mermaid-js .node.partial > .label-container {
+  stroke: var(--mermaid-implemented-stroke) !important;
+  stroke-width: 3px !important;
+}
