@@ -1,0 +1,201 @@
+---
+title: "Blueprint"
+vignette: >
+  %\VignetteIndexEntry{Blueprint}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+brand: "../inst/brand/_brand.yml"
+format:
+  html:
+    theme:
+      - brand
+      - ../inst/brand/colors.scss
+      - ../inst/brand/mermaid.scss
+execute:
+  echo: false
+
+# The design. Everything on this page is drawn from this list.
+#
+# Each entry is an area of development. An area holds the few functions that
+# carry its idea. Leave helper functions out.
+#
+#   does        one line on what the area or function is for
+#   needs       what it takes from: one name, or [several, names]
+#   functions   the conceptual functions of an area
+#
+# A name on its own is enough to start with. Put a line in quotes if it has a
+# colon in it. Progress is worked out from what gram exports, so it is never
+# typed here.
+design:
+
+  Signal data:
+    does: Recordings of an EP study, read by EGM.
+
+  Mapping data:
+    does: Maps of a case, read by MESH.
+
+  Workspace:
+    does: Holds the signals and maps that are open in gram.
+    functions:
+      open_study:
+        does: Brings in the signals of one EP study.
+        needs: Signal data
+      open_map:
+        does: Brings in one mapping case.
+        needs: Mapping data
+      synchronize:
+        does: Lines up a study and a map in time, when possible.
+        needs: [open_study, open_map]
+
+  Visualize:
+    does: Draws what the workspace holds.
+    functions:
+      gram_plot:
+        does: Draws a window of signals.
+        needs: open_study
+      plot_map:
+        does: Draws a map in 3D.
+        needs: open_map
+
+  Harness:
+    does: The window where the user moves through it all.
+    functions:
+      gram_app:
+        does: Opens signals and maps side by side to move through.
+        needs: [gram_plot, plot_map, synchronize]
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+design <- rmarkdown::metadata$design
+
+# One flat list of the areas and their functions. `area` is where each belongs.
+entries <- list()
+for (area in names(design)) {
+  inside <- design[[area]]$functions
+  entries <- c(entries, list(list(name = area, area = area, entry = design[[area]])))
+  for (f in names(inside)) {
+    entries <- c(entries, list(list(name = f, area = area, entry = inside[[f]])))
+  }
+}
+names(entries) <- vapply(entries, `[[`, "", "name")
+functions <- Filter(function(x) x$name != x$area, entries)
+
+# A slip in the list stops the page with a plain message.
+if (anyDuplicated(names(entries))) {
+  stop("The list has this name twice: ", names(entries)[anyDuplicated(names(entries))], call. = FALSE)
+}
+for (x in entries) {
+  known <- c("does", "needs", if (x$name == x$area) "functions")
+  odd <- setdiff(names(x$entry), known)
+  if (length(odd)) stop("'", x$name, "' has an unknown field: ", odd[1], call. = FALSE)
+  lost <- setdiff(x$entry$needs, names(entries))
+  if (length(lost)) stop("'", x$name, "' needs something that is not in the list: ", lost[1], call. = FALSE)
+}
+
+# A function is built once gram exports it.
+exports <- grep("^export\\(", readLines("../NAMESPACE"), value = TRUE)
+built <- vapply(names(functions), function(f) sprintf("export(%s)", f) %in% exports, NA)
+
+# Areas are colored by how many of their functions are built.
+progress <- function(area) {
+  done <- built[vapply(functions, `[[`, "", "area") == area]
+  if (!length(done)) return(list(text = NULL, class = ""))
+  list(
+    text = sprintf("%d of %d built", sum(done), length(done)),
+    class = if (all(done)) ":::implemented" else if (any(done)) ":::partial" else ":::planned"
+  )
+}
+
+# Drawing -----------------------------------------------------------------
+id <- function(name) paste0("box_", match(name, names(entries)))
+box <- function(name, title, lines, class) {
+  label <- paste(c(sprintf("<b>%s</b>", title), lines), collapse = "<br/>")
+  sprintf('%s["%s"]%s', id(name), gsub('"', "#quot;", label), class)
+}
+arrow <- function(from, to) if (length(from)) sprintf("%s --> %s", id(from), id(to))
+mermaid <- function(...) cat("```{mermaid}", "flowchart TB", ..., "```", sep = "\n")
+
+# What each area takes from: its own needs and those of its functions. Working it
+# out here means the two pictures cannot disagree.
+area_needs <- lapply(split(entries, vapply(entries, `[[`, "", "area")), function(xs) {
+  needs <- unlist(lapply(xs, function(x) x$entry$needs))
+  setdiff(vapply(entries[needs], `[[`, "", "area"), xs[[1]]$area)
+})
+
+# One box per area.
+draw_areas <- function() {
+  boxes <- vapply(names(design), function(area) {
+    p <- progress(area)
+    box(area, area, c(design[[area]]$does, p$text), p$class)
+  }, "")
+  mermaid(boxes, unlist(Map(arrow, area_needs, names(area_needs))))
+}
+
+# The same areas, with their functions inside.
+draw_functions <- function() {
+  boxes <- lapply(names(design), function(area) {
+    inside <- design[[area]]$functions
+    if (!length(inside)) return(box(area, area, design[[area]]$does, ""))
+    c(
+      sprintf('subgraph %s["%s"]', id(area), area),
+      vapply(names(inside), function(f) {
+        class <- if (built[[f]]) ":::implemented" else ":::planned"
+        box(f, paste0(f, "()"), inside[[f]]$does, class)
+      }, ""),
+      "end"
+    )
+  })
+  arrows <- unlist(lapply(entries, function(x) arrow(x$entry$needs, x$name)))
+  # Links that are not drawn, which hold each area below the ones it takes from.
+  hold <- unlist(lapply(names(area_needs), function(area) {
+    above <- unlist(lapply(area_needs[[area]], function(a) names(design[[a]]$functions)))
+    below <- names(design[[area]]$functions)
+    if (!length(above) || !length(below)) return(NULL)
+    pairs <- expand.grid(above = above, below = below, stringsAsFactors = FALSE)
+    sprintf("%s ~~~ %s", id(pairs$above), id(pairs$below))
+  }))
+  mermaid(unlist(boxes), arrows, hold)
+}
+
+# Functions that are not built, while everything they need is.
+ready <- Filter(function(f) {
+  needs <- intersect(functions[[f]]$entry$needs, names(functions))
+  !built[[f]] && all(built[needs])
+}, names(functions))
+```
+
+`{gram}` brings the signals and maps of an EP case into one workspace, draws them, and gives the user a harness to move through them.
+
+## Big picture
+
+The areas of development, and how far along each one is.
+An arrow points from an area to the one that uses it.
+An area is [blue]{.blue} when all of its functions are built, [orange]{.orange} when none are, and outlined in blue when some are.
+An area with no functions listed has no color.
+
+```{r}
+#| output: asis
+draw_areas()
+```
+
+## Fine-grained
+
+The same areas, with the functions that carry each idea.
+Helper functions are left out.
+A function is [blue]{.blue} once gram exports it and [orange]{.orange} until then.
+
+```{r}
+#| output: asis
+draw_functions()
+```
+
+```{r}
+#| output: asis
+if (length(ready)) {
+  cat("**Ready to build:**", paste0("`", ready, "()`", collapse = ", "))
+  cat(".\nEverything they need is already in place.\n")
+}
+```
